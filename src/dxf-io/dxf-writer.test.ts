@@ -2,16 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { createEmptyDocument } from '../document/document'
 import { allocateId, createIdState, type IdState } from '../document/id'
 import { createAciColor } from '../document/properties'
-import { type Layer } from '../document/schema'
+import { type Entity, type Layer } from '../document/schema'
 import {
     createArc,
     createCircle,
     createLine,
     type Arc,
 } from '../geometry/curve'
+import { createPolyline } from '../geometry/polyline'
 import { segmentEndpoints } from '../geometry/segment'
+import { curveDistance } from '../test-support/curve-distance'
 import { seededRandom } from '../test-support/random'
-import { writeDxf, type DxfContent, type PrimitiveEntity } from './dxf-writer'
+import { writeDxf, type DxfContent } from './dxf-writer'
+import { type DxfExportOptions } from './entity-writer'
 import { readDxfHeader } from './header'
 import { importDxfDrawing } from './import-drawing'
 import { attributeGroups, records } from './inventory'
@@ -23,11 +26,24 @@ import { tokenizeDxf, type DxfToken } from './tokenize'
 const EMPTY_REFERENCE = '../../fixtures/dxf/writer/empty-r2000.dxf'
 const LAYERS_REFERENCE = '../../fixtures/dxf/writer/layers-r2000.dxf'
 const PRIMITIVES_REFERENCE = '../../fixtures/dxf/writer/primitives-r2000.dxf'
+const POLYLINES_REFERENCE = '../../fixtures/dxf/writer/polylines-r2000.dxf'
+const tolerance = { distance: 1e-7 }
 const DEGREE = Math.PI / 180
 const importOptions = {
     fileName: 'written.dxf',
     namespace: 'writer',
     modelTolerance: { distance: 1e-7 },
+}
+
+/** The written text, failing the test if the writer rejected anything. */
+function written(content: DxfContent, options?: DxfExportOptions): string {
+    const result = writeDxf(content, options)
+
+    if (result.kind !== 'written') {
+        throw new Error(JSON.stringify(result.rejections))
+    }
+
+    return result.text
 }
 
 /** Tokenizes writer output, failing the test on a malformed result. */
@@ -100,14 +116,11 @@ function layeredContent(): DxfContent {
 
 /** Model-space entities on the layered drawing, from a list of geometries and property changes. */
 function withEntities(
-    items: readonly (readonly [
-        PrimitiveEntity['geometry'],
-        Partial<PrimitiveEntity>?,
-    ])[],
+    items: readonly (readonly [Entity['geometry'], Partial<Entity>?])[],
 ): DxfContent {
     const content = layeredContent()
     let state: IdState = createIdState('entities', 0)
-    const entities = items.map(([geometry, changes]): PrimitiveEntity => {
+    const entities = items.map(([geometry, changes]): Entity => {
         const allocated = allocateId('entity', state)
 
         state = allocated.nextState
@@ -170,6 +183,84 @@ function primitivesContent(): DxfContent {
     ])
 }
 
+/** An open polyline with a clockwise semicircle, and a closed one whose closing segment is an arc. */
+function polylinesContent(): DxfContent {
+    const outline = layeredContent().layers[1]!.id
+    const open = createPolyline(
+        {
+            closed: false,
+            segments: [
+                createArc({
+                    center: { x: 5, y: 0 },
+                    radius: 5,
+                    startAngle: Math.PI,
+                    sweep: -Math.PI,
+                }),
+                createLine({ x: 10, y: 0 }, { x: 10, y: 10 }),
+            ],
+        },
+        tolerance,
+    )
+    const closed = createPolyline(
+        {
+            closed: true,
+            segments: [
+                createLine({ x: 0, y: 0 }, { x: 10, y: 0 }),
+                createArc({
+                    center: { x: 10, y: 5 },
+                    radius: 5,
+                    startAngle: 1.5 * Math.PI,
+                    sweep: Math.PI,
+                }),
+                createLine({ x: 10, y: 10 }, { x: 0, y: 10 }),
+                createArc({
+                    center: { x: 0, y: 5 },
+                    radius: 5,
+                    startAngle: Math.PI / 2,
+                    sweep: Math.PI,
+                }),
+            ],
+        },
+        tolerance,
+    )
+
+    return withEntities([
+        [open, { lineweight: 50 }],
+        [
+            closed,
+            {
+                layerId: outline,
+                color: createAciColor(4),
+                lineweight: 'by-block',
+            },
+        ],
+    ])
+}
+
+/** A polyline whose middle arc segment has the given sweep, joined to lines at both ends. */
+function polylineAround(sweep: number): DxfContent {
+    const arc = createArc({
+        center: { x: 0, y: 0 },
+        radius: 1,
+        startAngle: 5,
+        sweep,
+    })
+    const { start, end } = segmentEndpoints(arc)
+    const polyline = createPolyline(
+        {
+            closed: false,
+            segments: [
+                createLine({ x: -3, y: -3 }, start),
+                arc,
+                createLine(end, { x: 3, y: 3 }),
+            ],
+        },
+        tolerance,
+    )
+
+    return withEntities([[polyline, { color: createAciColor(6) }]])
+}
+
 /** The same arc traversed counterclockwise, as DXF stores it. */
 function counterclockwise(arc: Arc): Arc {
     return arc.sweep > 0
@@ -198,20 +289,23 @@ function readLayers(text: string) {
 
 describe('DXF writer', () => {
     it('matches the reference files that the Python structure check verifies', async () => {
-        const text = writeDxf(emptyContent())
+        const text = written(emptyContent())
 
-        expect(writeDxf(emptyContent())).toBe(text)
+        expect(written(emptyContent())).toBe(text)
         await expect(text).toMatchFileSnapshot(EMPTY_REFERENCE)
-        await expect(writeDxf(layeredContent())).toMatchFileSnapshot(
+        await expect(written(layeredContent())).toMatchFileSnapshot(
             LAYERS_REFERENCE,
         )
-        await expect(writeDxf(primitivesContent())).toMatchFileSnapshot(
+        await expect(written(primitivesContent())).toMatchFileSnapshot(
             PRIMITIVES_REFERENCE,
+        )
+        await expect(written(polylinesContent())).toMatchFileSnapshot(
+            POLYLINES_REFERENCE,
         )
     })
 
     it('writes the six sections and nine tables in order', () => {
-        const all = Array.from(records(tokensOf(writeDxf(emptyContent()))))
+        const all = Array.from(records(tokensOf(written(emptyContent()))))
         const names = (type: string) =>
             all
                 .filter((record) => record.type === type)
@@ -240,7 +334,7 @@ describe('DXF writer', () => {
     })
 
     it('numbers record handles from 1 and puts $HANDSEED right after them', () => {
-        const tokens = tokensOf(writeDxf(primitivesContent()))
+        const tokens = tokensOf(written(primitivesContent()))
         const handles = Array.from(records(tokens))
             .filter(({ type }) => type !== 'SECTION')
             .flatMap(({ type, tokens: groups }) => {
@@ -263,7 +357,7 @@ describe('DXF writer', () => {
 
     it('writes layers that the reader turns back into the same layers', () => {
         const content = layeredContent()
-        const text = writeDxf(content)
+        const text = written(content)
         const { linetypes, layers } = readLayers(text)
         const header = readDxfHeader(tokensOf(text))
 
@@ -320,7 +414,7 @@ describe('DXF writer', () => {
 
     it('writes entities that the importer reads back, arcs counterclockwise', () => {
         const content = primitivesContent()
-        const result = importDxfDrawing(writeDxf(content), importOptions)
+        const result = importDxfDrawing(written(content), importOptions)
         const names = new Map(content.layers.map(({ id, name }) => [id, name]))
 
         expect(
@@ -369,7 +463,7 @@ describe('DXF writer', () => {
             }),
         )
         const result = importDxfDrawing(
-            writeDxf(withEntities(arcs.map((arc) => [arc]))),
+            written(withEntities(arcs.map((arc) => [arc]))),
             importOptions,
         )
 
@@ -405,9 +499,102 @@ describe('DXF writer', () => {
             ],
         ])
 
-        expect(() => writeDxf(content)).toThrow(
-            `Arc ${content.entities[0]!.id} cannot be written in degrees`,
-        )
+        expect(writeDxf(content)).toEqual({
+            kind: 'rejected',
+            rejections: [
+                {
+                    entityId: content.entities[0]!.id,
+                    message:
+                        'Arc degrees would become a zero or full turn, losing the arc.',
+                },
+            ],
+        })
+    })
+
+    it('writes polylines with bulges and closed flags that the importer reads back', () => {
+        const content = polylinesContent()
+        const result = importDxfDrawing(written(content), importOptions)
+
+        for (const [index, entity] of content.entities.entries()) {
+            const read = result.entities[index]!
+
+            expect(read.classification).toBe('supported')
+            expect(read.value).toMatchObject({
+                color: entity.color,
+                lineweight: entity.lineweight,
+            })
+            expect(
+                curveDistance(read.value!.geometry, entity.geometry),
+            ).toBeLessThanOrEqual(1e-12)
+        }
+    })
+
+    it('rejects a polyline segment without an exact bulge, naming the entity and segment', () => {
+        const content = polylineAround(2 * Math.PI - 1e-9)
+
+        expect(writeDxf(content)).toEqual({
+            kind: 'rejected',
+            rejections: [
+                {
+                    entityId: content.entities[0]!.id,
+                    segment: 1,
+                    message: 'Segment has no exact LWPOLYLINE bulge.',
+                },
+            ],
+        })
+    })
+
+    it('decomposes that polyline into LINE and ARC entities only when asked, and reports it', () => {
+        const content = polylineAround(2 * Math.PI - 1e-9)
+        const polyline = content.entities[0]!
+        const result = writeDxf(content, { decomposePolylines: true })
+
+        expect(result).toMatchObject({
+            kind: 'written',
+            conversions: [{ entityId: polyline.id, entities: 3 }],
+        })
+
+        const segments =
+            polyline.geometry.type === 'polyline'
+                ? polyline.geometry.segments
+                : []
+        const read = importDxfDrawing(
+            result.kind === 'written' ? result.text : '',
+            importOptions,
+        ).entities
+
+        expect(read.map(({ record }) => record.type)).toEqual([
+            'LINE',
+            'ARC',
+            'LINE',
+        ])
+
+        for (const [index, segment] of segments.entries()) {
+            expect(read[index]!.value).toMatchObject({
+                color: polyline.color,
+                lineweight: polyline.lineweight,
+                linetype: polyline.linetype,
+            })
+            expect(
+                curveDistance(read[index]!.value!.geometry, segment),
+            ).toBeLessThanOrEqual(1e-12)
+        }
+    })
+
+    it('still rejects a decomposition whose arc cannot be written as an ARC either', () => {
+        const content = polylineAround(1e-17)
+
+        expect(writeDxf(content, { decomposePolylines: true })).toEqual({
+            kind: 'rejected',
+            rejections: [
+                {
+                    entityId: content.entities[0]!.id,
+                    segment: 1,
+                    message:
+                        'Arc degrees would become a zero or full turn, losing the arc.',
+                },
+            ],
+        })
     })
 
     it('rejects an entity on a layer outside the drawing', () => {
@@ -423,7 +610,7 @@ describe('DXF writer', () => {
     })
 
     it('reads back through the importer with only the units left for CAD-057', () => {
-        const result = importDxfDrawing(writeDxf(layeredContent()), {
+        const result = importDxfDrawing(written(layeredContent()), {
             fileName: 'layers.dxf',
             namespace: 'writer-54',
             modelTolerance: { distance: 1e-7 },

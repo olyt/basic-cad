@@ -386,6 +386,31 @@ class CheckerTests(unittest.TestCase):
                     for got, value in pairs:
                         self.assertAlmostEqual(got, value, places=9, msg=key)
 
+    def test_basic_cad_polylines_match_the_document_in_ezdxf(self):
+        path = FIXTURES.parent / "writer/polylines-r2000.dxf"
+        result = self.run_cli(str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = json.loads(result.stdout)
+        self.assertEqual((summary["structure"], summary["audit"]), ([], {"errors": [], "fixes": []}))
+        entities = next(space for space in summary["spaces"] if space["name"] == "*Model_Space")["entities"]
+        # Layer, color, lineweight, closed flag, then each vertex as x, y and bulge.
+        expected = [
+            ("0", 256, 50, False, [(0, 0, -1), (10, 0, 0), (10, 10, 0)]),
+            ("Outline", 4, -2, True, [(0, 0, 0), (10, 0, 1), (10, 10, 0), (0, 10, 1)]),
+        ]
+        self.assertEqual(len(entities), len(expected))
+        for entity, (layer, color, lineweight, closed, vertices) in zip(entities, expected):
+            with self.subTest(handle=entity["handle"]):
+                geometry = entity["geometry"]
+                self.assertEqual((entity["type"], entity["layer"], entity["color"]), ("LWPOLYLINE", layer, color))
+                self.assertEqual((entity["lineweight"], entity["extrusion"]), (lineweight, [0, 0, 1]))
+                self.assertEqual((geometry["closed"], geometry["elevation"], geometry["constant_width"]), (closed, 0, 0))
+                self.assertEqual(len(geometry["vertices"]), len(vertices))
+                for vertex, (x, y, bulge) in zip(geometry["vertices"], vertices):
+                    self.assertEqual((vertex["x"], vertex["y"]), (x, y))
+                    self.assertEqual((vertex["start_width"], vertex["end_width"]), (0, 0))
+                    self.assertAlmostEqual(vertex["bulge"], bulge, places=12)
+
     def test_missing_argument_fails(self):
         self.assertEqual(self.run_cli().returncode, 2)
 
