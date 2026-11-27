@@ -69,7 +69,7 @@ export function quoted(text: string): string {
     )
 }
 
-function valueType(code: number): GroupValueType {
+export function valueType(code: number): GroupValueType {
     const range = NUMERIC_RANGES.find(
         ([first, last]) => code >= first && code <= last,
     )

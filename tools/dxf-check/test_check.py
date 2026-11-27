@@ -321,6 +321,20 @@ class CheckerTests(unittest.TestCase):
                 owners = [message for message in problems if "not owned by the *MODEL_SPACE" in message]
                 self.assertEqual(len(owners), len(quirks["missingEntityOwners"]))
 
+    def test_basic_cad_empty_drawing_passes_every_check(self):
+        path = FIXTURES.parent / "writer/empty-r2000.dxf"
+        original = path.read_bytes()
+        result = self.run_cli(str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = json.loads(result.stdout)
+        self.assertEqual(summary["structure"], [])
+        self.assertEqual(summary["audit"], {"errors": [], "fixes": []})
+        self.assertEqual(summary["version"], "AC1015")
+        spaces = {space["name"]: space["entities"] for space in summary["spaces"]}
+        self.assertEqual(spaces, {"*Model_Space": [], "*Paper_Space": []})
+        self.assertIn("0", [layer["name"] for layer in summary["layers"]])
+        self.assertEqual(path.read_bytes(), original)
+
     def test_missing_argument_fails(self):
         self.assertEqual(self.run_cli().returncode, 2)
 
