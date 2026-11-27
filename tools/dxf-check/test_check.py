@@ -357,6 +357,35 @@ class CheckerTests(unittest.TestCase):
         # ezdxf adds Defpoints while loading, as it does for every file without one.
         self.assertEqual(set(layers) - set(expected), {"Defpoints"})
 
+    def test_basic_cad_primitives_match_the_document_in_ezdxf(self):
+        path = FIXTURES.parent / "writer/primitives-r2000.dxf"
+        result = self.run_cli(str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = json.loads(result.stdout)
+        self.assertEqual((summary["structure"], summary["audit"]), ([], {"errors": [], "fixes": []}))
+        spaces = {space["name"]: space["entities"] for space in summary["spaces"]}
+        self.assertEqual(spaces["*Paper_Space"], [])
+        # Type, layer, color, linetype, lineweight, then geometry; clockwise arcs read counterclockwise.
+        expected = [
+            ("LINE", "Outline", 2, "Continuous", 25, {"start": [1, 2, 0], "end": [11, 2, 0]}),
+            ("CIRCLE", "0", 256, "ByLayer", -2, {"center": [20, 5, 0], "radius": 3}),
+            ("ARC", "0", 256, "ByBlock", -3, {"center": [30, 5, 0], "radius": 4, "start_angle": 350, "end_angle": 10}),
+            ("ARC", "0", 256, "ByLayer", -1, {"center": [0, 0, 0], "radius": 2, "start_angle": 30, "end_angle": 120}),
+            ("ARC", "0", 255, "ByLayer", -1, {"center": [-5, 1, 0], "radius": 0.5, "start_angle": 340, "end_angle": 10}),
+        ]
+        entities = spaces["*Model_Space"]
+        self.assertEqual(len(entities), len(expected))
+        for entity, (kind, layer, color, linetype, lineweight, geometry) in zip(entities, expected):
+            with self.subTest(handle=entity["handle"]):
+                properties = tuple(entity[key] for key in ("type", "layer", "color", "linetype", "lineweight"))
+                self.assertEqual(properties, (kind, layer, color, linetype, lineweight))
+                self.assertEqual(entity["extrusion"], [0, 0, 1])
+                for key, wanted in geometry.items():
+                    actual = entity["geometry"][key]
+                    pairs = zip(actual, wanted, strict=True) if isinstance(wanted, list) else [(actual, wanted)]
+                    for got, value in pairs:
+                        self.assertAlmostEqual(got, value, places=9, msg=key)
+
     def test_missing_argument_fails(self):
         self.assertEqual(self.run_cli().returncode, 2)
 

@@ -3,7 +3,15 @@ import { createEmptyDocument } from '../document/document'
 import { allocateId, createIdState, type IdState } from '../document/id'
 import { createAciColor } from '../document/properties'
 import { type Layer } from '../document/schema'
-import { writeDxf, type DxfContent } from './dxf-writer'
+import {
+    createArc,
+    createCircle,
+    createLine,
+    type Arc,
+} from '../geometry/curve'
+import { segmentEndpoints } from '../geometry/segment'
+import { seededRandom } from '../test-support/random'
+import { writeDxf, type DxfContent, type PrimitiveEntity } from './dxf-writer'
 import { readDxfHeader } from './header'
 import { importDxfDrawing } from './import-drawing'
 import { attributeGroups, records } from './inventory'
@@ -14,6 +22,13 @@ import { tokenizeDxf, type DxfToken } from './tokenize'
 
 const EMPTY_REFERENCE = '../../fixtures/dxf/writer/empty-r2000.dxf'
 const LAYERS_REFERENCE = '../../fixtures/dxf/writer/layers-r2000.dxf'
+const PRIMITIVES_REFERENCE = '../../fixtures/dxf/writer/primitives-r2000.dxf'
+const DEGREE = Math.PI / 180
+const importOptions = {
+    fileName: 'written.dxf',
+    namespace: 'writer',
+    modelTolerance: { distance: 1e-7 },
+}
 
 /** Tokenizes writer output, failing the test on a malformed result. */
 function tokensOf(text: string): readonly DxfToken[] {
@@ -35,6 +50,7 @@ function emptyContent(): DxfContent {
     return {
         layers: document.layers,
         currentLayerId: document.defaults.layerId,
+        entities: [],
     }
 }
 
@@ -79,7 +95,90 @@ function layeredContent(): DxfContent {
         layer('Plan 2', { color: createAciColor(255) }),
     ]
 
-    return { layers, currentLayerId: layers[1]!.id }
+    return { layers, currentLayerId: layers[1]!.id, entities: [] }
+}
+
+/** Model-space entities on the layered drawing, from a list of geometries and property changes. */
+function withEntities(
+    items: readonly (readonly [
+        PrimitiveEntity['geometry'],
+        Partial<PrimitiveEntity>?,
+    ])[],
+): DxfContent {
+    const content = layeredContent()
+    let state: IdState = createIdState('entities', 0)
+    const entities = items.map(([geometry, changes]): PrimitiveEntity => {
+        const allocated = allocateId('entity', state)
+
+        state = allocated.nextState
+
+        return {
+            id: allocated.id,
+            layerId: content.layers[0]!.id,
+            color: 'by-layer',
+            lineweight: 'by-layer',
+            linetype: 'by-layer',
+            geometry,
+            ...changes,
+        }
+    })
+
+    return { ...content, entities }
+}
+
+/** One of each entity, with counterclockwise, clockwise and wraparound arcs. */
+function primitivesContent(): DxfContent {
+    const outline = layeredContent().layers[1]!.id
+
+    return withEntities([
+        [
+            createLine({ x: 1, y: 2 }, { x: 11, y: 2 }),
+            {
+                layerId: outline,
+                color: createAciColor(2),
+                lineweight: 25,
+                linetype: 'continuous',
+            },
+        ],
+        [createCircle({ x: 20, y: 5 }, 3), { lineweight: 'by-block' }],
+        [
+            createArc({
+                center: { x: 30, y: 5 },
+                radius: 4,
+                startAngle: 350 * DEGREE,
+                sweep: 20 * DEGREE,
+            }),
+            { linetype: 'by-block', lineweight: 'default' },
+        ],
+        [
+            createArc({
+                center: { x: 0, y: 0 },
+                radius: 2,
+                startAngle: 120 * DEGREE,
+                sweep: -90 * DEGREE,
+            }),
+        ],
+        [
+            createArc({
+                center: { x: -5, y: 1 },
+                radius: 0.5,
+                startAngle: 10 * DEGREE,
+                sweep: -30 * DEGREE,
+            }),
+            { color: createAciColor(255) },
+        ],
+    ])
+}
+
+/** The same arc traversed counterclockwise, as DXF stores it. */
+function counterclockwise(arc: Arc): Arc {
+    return arc.sweep > 0
+        ? arc
+        : createArc({
+              ...arc,
+              startAngle: arc.startAngle + arc.sweep,
+              sweep: -arc.sweep,
+          })
 }
 
 /** Reads written layers back through the table, linetype and layer readers. */
@@ -105,6 +204,9 @@ describe('DXF writer', () => {
         await expect(text).toMatchFileSnapshot(EMPTY_REFERENCE)
         await expect(writeDxf(layeredContent())).toMatchFileSnapshot(
             LAYERS_REFERENCE,
+        )
+        await expect(writeDxf(primitivesContent())).toMatchFileSnapshot(
+            PRIMITIVES_REFERENCE,
         )
     })
 
@@ -138,7 +240,7 @@ describe('DXF writer', () => {
     })
 
     it('numbers record handles from 1 and puts $HANDSEED right after them', () => {
-        const tokens = tokensOf(writeDxf(layeredContent()))
+        const tokens = tokensOf(writeDxf(primitivesContent()))
         const handles = Array.from(records(tokens))
             .filter(({ type }) => type !== 'SECTION')
             .flatMap(({ type, tokens: groups }) => {
@@ -214,6 +316,110 @@ describe('DXF writer', () => {
         for (const [invalid, message] of cases) {
             expect(() => writeDxf(invalid), message).toThrow(message)
         }
+    })
+
+    it('writes entities that the importer reads back, arcs counterclockwise', () => {
+        const content = primitivesContent()
+        const result = importDxfDrawing(writeDxf(content), importOptions)
+        const names = new Map(content.layers.map(({ id, name }) => [id, name]))
+
+        expect(
+            result.entities.map(({ classification }) => classification),
+        ).toEqual(content.entities.map(() => 'supported'))
+
+        for (const [index, entity] of content.entities.entries()) {
+            const { geometry, ...properties } = result.entities[index]!.value!
+            const expected =
+                entity.geometry.type === 'arc'
+                    ? counterclockwise(entity.geometry)
+                    : entity.geometry
+
+            expect(properties).toEqual({
+                layerName: names.get(entity.layerId),
+                color: entity.color,
+                lineweight: entity.lineweight,
+                linetype: entity.linetype,
+            })
+            expect(geometry.type).toBe(expected.type)
+
+            if (geometry.type === 'arc' && expected.type === 'arc') {
+                expect(geometry.startAngle).toBeCloseTo(expected.startAngle, 12)
+                expect(geometry.sweep).toBeCloseTo(expected.sweep, 12)
+                expect(geometry).toMatchObject({
+                    center: expected.center,
+                    radius: expected.radius,
+                })
+            } else {
+                expect(geometry).toEqual(expected)
+            }
+        }
+    })
+
+    it('keeps random arcs on their endpoints after writing and reading', () => {
+        const random = seededRandom(55)
+        const arcs = Array.from({ length: 2_000 }, () =>
+            createArc({
+                center: {
+                    x: random.sign() * random.magnitude(-3, 6),
+                    y: random.sign() * random.magnitude(-3, 6),
+                },
+                radius: random.magnitude(-3, 6),
+                startAngle: random.between(0, 2 * Math.PI),
+                sweep: random.sign() * random.between(1e-6, 2 * Math.PI - 1e-6),
+            }),
+        )
+        const result = importDxfDrawing(
+            writeDxf(withEntities(arcs.map((arc) => [arc]))),
+            importOptions,
+        )
+
+        for (const [index, arc] of arcs.entries()) {
+            const read = segmentEndpoints(
+                result.entities[index]!.value!.geometry as Arc,
+            )
+            const ends = segmentEndpoints(arc)
+            const [start, end] =
+                arc.sweep > 0 ? [ends.start, ends.end] : [ends.end, ends.start]
+            const allowed =
+                arc.radius * 1e-12 +
+                (Math.abs(arc.center.x) + Math.abs(arc.center.y)) * 1e-15
+
+            expect(
+                Math.hypot(read.start.x - start.x, read.start.y - start.y),
+            ).toBeLessThanOrEqual(allowed)
+            expect(
+                Math.hypot(read.end.x - end.x, read.end.y - end.y),
+            ).toBeLessThanOrEqual(allowed)
+        }
+    })
+
+    it('rejects an arc that degrees would turn into a zero turn, naming it', () => {
+        const content = withEntities([
+            [
+                createArc({
+                    center: { x: 0, y: 0 },
+                    radius: 1,
+                    startAngle: 5,
+                    sweep: 1e-17,
+                }),
+            ],
+        ])
+
+        expect(() => writeDxf(content)).toThrow(
+            `Arc ${content.entities[0]!.id} cannot be written in degrees`,
+        )
+    })
+
+    it('rejects an entity on a layer outside the drawing', () => {
+        const content = primitivesContent()
+        const stray = {
+            ...content.entities[0]!,
+            layerId: emptyContent().currentLayerId,
+        }
+
+        expect(() => writeDxf({ ...content, entities: [stray] })).toThrow(
+            'is on a layer that is not in the drawing',
+        )
     })
 
     it('reads back through the importer with only the units left for CAD-057', () => {

@@ -147,6 +147,17 @@ function arcAngles(fields: Fields, direction: ExtrusionDirection) {
         : undefined
 }
 
+/** Kernel angles for a DXF ARC from `start` to `end` degrees; undefined for zero and full turns. */
+export function arcAnglesFromDegrees(start: number, end: number) {
+    return arcAngles(
+        new Map([
+            [50, start],
+            [51, end],
+        ]),
+        1,
+    )
+}
+
 // DXF arcs run counterclockwise from group 50 to group 51, in degrees.
 function arc(fields: Fields, direction: ExtrusionDirection): Arc | Failure {
     const angles = arcAngles(fields, direction)

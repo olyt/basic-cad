@@ -1,16 +1,35 @@
-import { isLayerName, layerNameKey } from '../document/properties'
-import { type Layer } from '../document/schema'
+import { type Arc } from '../geometry/curve'
+import { type Vector2 } from '../geometry/vector'
 import { type LayerId } from '../document/id'
+import {
+    isLayerName,
+    layerNameKey,
+    type EntityColor,
+    type EntityLineweight,
+    type Linetype,
+    type LineweightMode,
+} from '../document/properties'
+import { type Entity, type Layer } from '../document/schema'
 import { writeGroups, type DxfGroup } from './group-writer'
 import {
     allocateHandle,
     createHandleState,
     handleSeed,
 } from './handle-allocator'
+import { arcAnglesFromDegrees, type DxfPrimitive } from './primitives'
+
+export type PrimitiveEntity = Entity & { readonly geometry: DxfPrimitive }
 
 export interface DxfContent {
     readonly layers: readonly Layer[]
     readonly currentLayerId: LayerId
+    readonly entities: readonly PrimitiveEntity[]
+}
+
+interface Placement {
+    readonly handle: string
+    readonly owner: string
+    readonly layer: string
 }
 
 interface Handles {
@@ -27,7 +46,18 @@ interface TableSpec {
 const NO_OWNER = '0'
 const FROZEN = 1
 const LOCKED = 4
-const DEFAULT_LINEWEIGHT = -3
+const BY_LAYER_COLOR = 256
+const DEGREES_PER_RADIAN = 180 / Math.PI
+const LINEWEIGHT_CODES: Readonly<Record<LineweightMode, number>> = {
+    'by-layer': -1,
+    'by-block': -2,
+    default: -3,
+}
+const LINETYPE_NAMES: Readonly<Record<Linetype, string>> = {
+    'by-layer': 'ByLayer',
+    'by-block': 'ByBlock',
+    continuous: 'Continuous',
+}
 const SPACES = ['*Model_Space', '*Paper_Space']
 const LINETYPE: readonly DxfGroup[] = [
     [70, 0],
@@ -121,13 +151,130 @@ function layerRow(layer: Layer): DxfGroup[] {
         // A negative color turns the layer off.
         [62, layer.visible ? layer.color : -layer.color],
         [6, 'Continuous'],
-        [
-            370,
-            layer.lineweight === 'default'
-                ? DEFAULT_LINEWEIGHT
-                : layer.lineweight,
-        ],
+        [370, lineweightCode(layer.lineweight)],
     ]
+}
+
+/** Lineweight in hundredths of a millimeter, or the code of an inherited or default mode. */
+function lineweightCode(lineweight: EntityLineweight): number {
+    return typeof lineweight === 'number'
+        ? lineweight
+        : LINEWEIGHT_CODES[lineweight]
+}
+
+/** ACI color, with 256 for BYLAYER. */
+function colorCode(color: EntityColor): number {
+    return color === 'by-layer' ? BY_LAYER_COLOR : color
+}
+
+/** Converts radians to degrees in [0, 360]; a tiny negative angle can round up to 360. */
+function degreesOf(radians: number): number {
+    const remainder = (radians * DEGREES_PER_RADIAN) % 360
+
+    return remainder < 0 ? remainder + 360 : remainder
+}
+
+/** DXF arcs run counterclockwise from group 50 to 51, so a clockwise arc runs from its end to its start. */
+function arcDegrees(id: string, { startAngle, sweep }: Arc): number[] {
+    const clockwise = sweep < 0
+    const from = clockwise ? startAngle + sweep : startAngle
+    const to = clockwise ? startAngle : startAngle + sweep
+    const degrees = [degreesOf(from), degreesOf(to)] as const
+
+    // The reader would turn these degrees into a zero or full turn, losing the arc.
+    if (arcAnglesFromDegrees(...degrees) === undefined) {
+        throw new RangeError(
+            `Arc ${id} cannot be written in degrees without becoming a zero or full turn.`,
+        )
+    }
+
+    return [...degrees]
+}
+
+/** X, Y and a zero Z under one point code. */
+function point(code: number, { x, y }: Vector2): DxfGroup[] {
+    return [
+        [code, x],
+        [code + 10, y],
+        [code + 20, 0],
+    ]
+}
+
+/** The subclass groups holding an entity's geometry; extrusion stays the default +Z. */
+function geometryGroups(entity: PrimitiveEntity): DxfGroup[] {
+    const { geometry } = entity
+
+    switch (geometry.type) {
+        case 'line':
+            return [
+                [100, 'AcDbLine'],
+                ...point(10, geometry.start),
+                ...point(11, geometry.end),
+            ]
+        case 'circle':
+            return [
+                [100, 'AcDbCircle'],
+                ...point(10, geometry.center),
+                [40, geometry.radius],
+            ]
+
+        case 'arc': {
+            const [start, end] = arcDegrees(entity.id, geometry)
+
+            return [
+                [100, 'AcDbCircle'],
+                ...point(10, geometry.center),
+                [40, geometry.radius],
+                [100, 'AcDbArc'],
+                [50, start!],
+                [51, end!],
+            ]
+        }
+
+        default: {
+            const unsupported: never = geometry
+
+            throw new RangeError(
+                `Cannot write ${String((unsupported as { type?: unknown }).type)} geometry yet.`,
+            )
+        }
+    }
+}
+
+/** Writes one model-space entity with its common properties. */
+function entityRecord(entity: PrimitiveEntity, place: Placement): DxfGroup[] {
+    return [
+        [0, entity.geometry.type.toUpperCase()],
+        [5, place.handle],
+        [330, place.owner],
+        [100, 'AcDbEntity'],
+        [8, place.layer],
+        [6, LINETYPE_NAMES[entity.linetype]],
+        [62, colorCode(entity.color)],
+        [370, lineweightCode(entity.lineweight)],
+        ...geometryGroups(entity),
+    ]
+}
+
+/** Writes the entities in order, each owned by model space. */
+function entities(handles: Handles, content: DxfContent & { owner: string }) {
+    const names = new Map(content.layers.map(({ id, name }) => [id, name]))
+
+    return content.entities.flatMap((entity) => {
+        const layer = names.get(entity.layerId)
+
+        if (layer === undefined) {
+            throw new RangeError(
+                `Entity ${entity.id} is on a layer that is not in the drawing.`,
+            )
+        }
+
+        return entityRecord(entity, {
+            handle: handles.next(),
+            owner: content.owner,
+            layer,
+        })
+    })
 }
 
 /** Returns the current layer, rejecting layers that cannot form a valid drawing. */
@@ -245,7 +392,7 @@ function dictionaries(handles: Handles): DxfGroup[] {
     ]
 }
 
-/** Writes an R2000 drawing with every required section and table, the given layers and model and paper space. */
+/** Writes an R2000 drawing: every required section and table, the layers, and LINE, CIRCLE and ARC entities. */
 export function writeDxf(content: DxfContent): string {
     const current = currentLayer(content)
     const handles = createHandles()
@@ -257,6 +404,7 @@ export function writeDxf(content: DxfContent): string {
     const blocks = SPACES.flatMap((name, index) =>
         block(handles, [name, records[index]!]),
     )
+    const model = entities(handles, { ...content, owner: records[0]! })
     const objects = dictionaries(handles)
     const header: DxfGroup[] = [
         [9, '$ACADVER'],
@@ -277,7 +425,7 @@ export function writeDxf(content: DxfContent): string {
             tables.flatMap(({ groups }) => groups),
         ),
         ...section('BLOCKS', blocks),
-        ...section('ENTITIES'),
+        ...section('ENTITIES', model),
         ...section('OBJECTS', objects),
         [0, 'EOF'],
     ])
