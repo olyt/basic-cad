@@ -335,6 +335,28 @@ class CheckerTests(unittest.TestCase):
         self.assertIn("0", [layer["name"] for layer in summary["layers"]])
         self.assertEqual(path.read_bytes(), original)
 
+    def test_basic_cad_layers_read_back_in_ezdxf(self):
+        path = FIXTURES.parent / "writer/layers-r2000.dxf"
+        result = self.run_cli(str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = json.loads(result.stdout)
+        self.assertEqual((summary["structure"], summary["audit"]), ([], {"errors": [], "fixes": []}))
+        layers = {layer.pop("name"): layer for layer in summary["layers"]}
+        expected = {
+            "0": (7, False, False, False, -3),
+            "Outline": (3, False, False, True, 35),
+            "Hidden": (-1, True, False, False, 0),
+            "Frozen": (-5, True, True, False, 211),
+            "Plan 2": (255, False, False, False, -3),
+        }
+        for name, (color, off, frozen, locked, lineweight) in expected.items():
+            self.assertEqual(layers[name], {
+                "color": color, "off": off, "frozen": frozen, "locked": locked,
+                "linetype": "Continuous", "lineweight": lineweight,
+            }, name)
+        # ezdxf adds Defpoints while loading, as it does for every file without one.
+        self.assertEqual(set(layers) - set(expected), {"Defpoints"})
+
     def test_missing_argument_fails(self):
         self.assertEqual(self.run_cli().returncode, 2)
 

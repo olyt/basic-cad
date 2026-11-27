@@ -1,9 +1,17 @@
+import { isLayerName, layerNameKey } from '../document/properties'
+import { type Layer } from '../document/schema'
+import { type LayerId } from '../document/id'
 import { writeGroups, type DxfGroup } from './group-writer'
 import {
     allocateHandle,
     createHandleState,
     handleSeed,
 } from './handle-allocator'
+
+export interface DxfContent {
+    readonly layers: readonly Layer[]
+    readonly currentLayerId: LayerId
+}
 
 interface Handles {
     readonly next: () => string
@@ -17,6 +25,9 @@ interface TableSpec {
 }
 
 const NO_OWNER = '0'
+const FROZEN = 1
+const LOCKED = 4
+const DEFAULT_LINEWEIGHT = -3
 const SPACES = ['*Model_Space', '*Paper_Space']
 const LINETYPE: readonly DxfGroup[] = [
     [70, 0],
@@ -36,19 +47,8 @@ const TABLES: readonly TableSpec[] = [
             ...LINETYPE,
         ]),
     },
-    {
-        name: 'LAYER',
-        subclass: 'AcDbLayerTableRecord',
-        rows: [
-            [
-                [2, '0'],
-                [70, 0],
-                [62, 7],
-                [6, 'Continuous'],
-                [370, -3],
-            ],
-        ],
-    },
+    // Rows come from the drawing's layers.
+    { name: 'LAYER', subclass: 'AcDbLayerTableRecord', rows: [] },
     {
         name: 'STYLE',
         subclass: 'AcDbTextStyleTableRecord',
@@ -109,6 +109,53 @@ function createHandles(): Handles {
         },
         seed: () => handleSeed(state),
     }
+}
+
+/** Writes a layer's name, flags, signed color, Continuous linetype and lineweight. */
+function layerRow(layer: Layer): DxfGroup[] {
+    const flags = (layer.frozen ? FROZEN : 0) | (layer.locked ? LOCKED : 0)
+
+    return [
+        [2, layer.name],
+        [70, flags],
+        // A negative color turns the layer off.
+        [62, layer.visible ? layer.color : -layer.color],
+        [6, 'Continuous'],
+        [
+            370,
+            layer.lineweight === 'default'
+                ? DEFAULT_LINEWEIGHT
+                : layer.lineweight,
+        ],
+    ]
+}
+
+/** Returns the current layer, rejecting layers that cannot form a valid drawing. */
+function currentLayer({ layers, currentLayerId }: DxfContent): Layer {
+    const keys = new Set(layers.map(({ name }) => layerNameKey(name)))
+    const current = layers.find(({ id }) => id === currentLayerId)
+
+    if (!layers.every(({ name }) => isLayerName(name))) {
+        throw new RangeError('Every layer needs a valid name.')
+    }
+
+    if (keys.size !== layers.length) {
+        throw new RangeError('Layer names must be unique.')
+    }
+
+    if (!layers.some(({ name }) => name === '0')) {
+        throw new RangeError('A drawing needs layer 0.')
+    }
+
+    if (current === undefined) {
+        throw new RangeError('The current layer must be one of the layers.')
+    }
+
+    if (current.frozen) {
+        throw new RangeError('The current layer cannot be frozen.')
+    }
+
+    return current
 }
 
 /** Wraps groups in a SECTION/ENDSEC pair. */
@@ -198,10 +245,14 @@ function dictionaries(handles: Handles): DxfGroup[] {
     ]
 }
 
-/** Writes an empty R2000 drawing: every required section and table, layer 0, and model and paper space. */
-export function writeEmptyDxf(): string {
+/** Writes an R2000 drawing with every required section and table, the given layers and model and paper space. */
+export function writeDxf(content: DxfContent): string {
+    const current = currentLayer(content)
     const handles = createHandles()
-    const tables = TABLES.map((spec) => table(handles, spec))
+    const rows = content.layers.map(layerRow)
+    const tables = TABLES.map((spec) =>
+        table(handles, spec.name === 'LAYER' ? { ...spec, rows } : spec),
+    )
     const records = tables.find(({ name }) => name === 'BLOCK_RECORD')!.handles
     const blocks = SPACES.flatMap((name, index) =>
         block(handles, [name, records[index]!]),
@@ -215,7 +266,7 @@ export function writeEmptyDxf(): string {
         [9, '$HANDSEED'],
         [5, handles.seed()],
         [9, '$CLAYER'],
-        [8, '0'],
+        [8, current.name],
     ]
 
     return writeGroups([
