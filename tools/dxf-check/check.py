@@ -1,13 +1,19 @@
-"""Inspect DXF using ezdxf; never save or recover the input file."""
+"""Check raw DXF structure, then inspect it with ezdxf; never save or recover the input file."""
 
 import argparse
 import json
+from pathlib import Path
 import sys
 
 import ezdxf
 from ezdxf.entities import DXFTagStorage
 from ezdxf.enums import InsertUnits
 from ezdxf.lldxf.encoding import decode_dxf_unicode
+
+from structure import structure_problems
+
+# Problems listed on stderr; the JSON report keeps all of them.
+SHOWN_PROBLEMS = 20
 
 
 def entity_summary(entity):
@@ -98,20 +104,33 @@ def inspect_file(path):
     return summary
 
 
+def report_structure(problems):
+    """Prints the raw structure problem count and the first problems to stderr."""
+    print(f"raw structure: {len(problems)} problem(s)", file=sys.stderr)
+    for item in problems[:SHOWN_PROBLEMS]:
+        print(f"  line {item['line']}: {item['message']}", file=sys.stderr)
+    if len(problems) > SHOWN_PROBLEMS:
+        print(f"  ... {len(problems) - SHOWN_PROBLEMS} more in the JSON report", file=sys.stderr)
+
+
 def main():
+    """Runs both checks; exit 0 when clean, 1 on structure problems or audit findings, 2 if unreadable."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", help="DXF file to inspect")
     args = parser.parse_args()
     try:
-        summary = inspect_file(args.file)
+        # The raw pass reads the bytes before ezdxf can supply anything missing.
+        problems = structure_problems(Path(args.file).read_bytes())
+        summary = {"structure": problems, **inspect_file(args.file)}
         output = json.dumps(summary, indent=4, ensure_ascii=True, allow_nan=False)
     except (OSError, ezdxf.DXFError, ValueError, UnicodeError) as error:
         print(f"DXF check failed: {error}", file=sys.stderr)
         return 2
     errors, fixes = summary["audit"]["errors"], summary["audit"]["fixes"]
+    report_structure(problems)
     print(f"ezdxf audit: {len(errors)} error(s), {len(fixes)} repair(s)", file=sys.stderr)
     print(output)
-    return 1 if errors or fixes else 0
+    return 1 if problems or errors or fixes else 0
 
 
 if __name__ == "__main__":

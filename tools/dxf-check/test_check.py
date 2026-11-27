@@ -7,6 +7,67 @@ import unittest
 
 import ezdxf
 
+from structure import structure_problems
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/dxf/r2000"
+HEADER_AND_LINE = (
+    "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$HANDSEED\n5\n100\n0\nENDSEC\n"
+    "0\nSECTION\n2\nENTITIES\n0\nLINE\n5\n2A\n8\n0\n10\n0\n20\n0\n30\n0\n11\n1\n21\n1\n31\n0\n"
+    "0\nENDSEC\n0\nEOF\n"
+)
+
+
+def records_of(text):
+    """Splits DXF text into records of [code, value] pairs, codes stripped."""
+    lines = text.splitlines()
+    records = []
+    for index in range(0, len(lines), 2):
+        if lines[index].strip() == "0":
+            records.append([])
+        records[-1].append([lines[index].strip(), lines[index + 1]])
+    return records
+
+
+def text_of(records):
+    """Joins records back into DXF text."""
+    return "".join(f"{code}\n{value}\n" for record in records for code, value in record)
+
+
+def record_with(records, code, value):
+    """The first record holding this exact group."""
+    return next(record for record in records if [code, value] in record)
+
+
+def set_group(record, code, value):
+    """Replaces the value of the record's first group with this code."""
+    next(pair for pair in record if pair[0] == code)[1] = value
+
+
+def remove_handle_seed(records):
+    """Deletes the $HANDSEED variable and its value from the HEADER record."""
+    header = record_with(records, "9", "$HANDSEED")
+    index = header.index(["9", "$HANDSEED"])
+    del header[index:index + 2]
+
+
+def sample_drawing():
+    """An R2000 drawing with model space, paper space and block content, plus its key handles."""
+    doc = ezdxf.new("R2000")
+    model = doc.modelspace()
+    handles = {
+        "line": model.add_line((0, 0), (1, 1)).dxf.handle,
+        "circle": doc.paperspace().add_circle((0, 0), 1).dxf.handle,
+        "model": model.block_record.dxf.handle,
+        "model block": model.block_record.block.dxf.handle,
+        "paper": doc.paperspace().block_record.dxf.handle,
+    }
+    doc.blocks.new("symbol").add_line((0, 0), (1, 1))
+    model.add_blockref("symbol", (0, 0))
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "sample.dxf"
+        doc.saveas(path)
+        return path.read_text(), handles
+
 
 class CheckerTests(unittest.TestCase):
     def run_check(self, doc):
@@ -100,6 +161,165 @@ class CheckerTests(unittest.TestCase):
         result, _ = self.run_check(doc)
         self.assertEqual(result.returncode, 2)
         self.assertIn("DXF check failed:", result.stderr)
+
+    def check_text(self, text):
+        """Runs the checker on DXF text; returns the result and its structure problem messages."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "edited.dxf"
+            path.write_text(text)
+            result = self.run_cli(str(path))
+        summary = json.loads(result.stdout) if result.stdout else {"structure": []}
+        return result, [item["message"] for item in summary["structure"]]
+
+    def assert_structure_fails(self, text, *messages):
+        """Expects exit 1 and every given message among the structure problems."""
+        result, problems = self.check_text(text)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        for message in messages:
+            self.assertIn(message, problems)
+        self.assertIn("raw structure:", result.stderr)
+
+    def ezdxf_accepts(self, text):
+        """True when ezdxf loads the text strictly and its audit finds nothing to report or repair."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "accepted.dxf"
+            path.write_text(text)
+            auditor = ezdxf.readfile(path, errors="strict").audit()
+        return not auditor.errors and not auditor.fixes
+
+    def test_ezdxf_r2000_output_has_no_structure_problems(self):
+        text, _ = sample_drawing()
+        result, problems = self.check_text(text)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(problems, [])
+
+    def test_header_plus_one_line_fails_although_ezdxf_accepts_it(self):
+        self.assertTrue(self.ezdxf_accepts(HEADER_AND_LINE))
+        self.assert_structure_fails(
+            HEADER_AND_LINE,
+            "Missing CLASSES section.", "Missing OBJECTS section.", "Missing BLOCK_RECORD table.",
+            "Missing *MODEL_SPACE BLOCK_RECORD.", "Missing *PAPER_SPACE block definition.",
+        )
+
+    def test_line_owned_by_the_model_space_block_fails_although_ezdxf_accepts_it(self):
+        text, handles = sample_drawing()
+        records = records_of(text)
+        set_group(record_with(records, "5", handles["line"]), "330", handles["model block"])
+        edited = text_of(records)
+        self.assertTrue(self.ezdxf_accepts(edited))
+        self.assert_structure_fails(edited, f"LINE is not owned by the *MODEL_SPACE BLOCK_RECORD ({handles['model']}).")
+
+    def test_reactors_and_padded_handles_keep_their_owner(self):
+        text, handles = sample_drawing()
+        records = records_of(text)
+        line = record_with(records, "5", handles["line"])
+        owner = line.index(["330", handles["model"]])
+        line[owner:owner + 1] = [
+            ["102", "{ACAD_REACTORS"], ["330", handles["circle"]], ["102", "}"], ["330", f"00{handles['model']}"],
+        ]
+        self.assertEqual(structure_problems(text_of(records).encode("ascii")), [])
+        line.append(["330", handles["circle"]])
+        self.assertEqual(structure_problems(text_of(records).encode("ascii")), [])
+        line[owner + 1][1] = "FFFE"
+        self.assertEqual(
+            [item["message"] for item in structure_problems(text_of(records).encode("ascii"))],
+            ["Group 330 points to missing handle 'FFFE'."],
+        )
+
+    def test_zero_handle_fails_the_raw_pass(self):
+        text, handles = sample_drawing()
+        records = records_of(text)
+        set_group(record_with(records, "5", handles["line"]), "5", "0")
+        problems = [item["message"] for item in structure_problems(text_of(records).encode("ascii"))]
+        self.assertIn("LINE handle '0' is not a nonzero hex value.", problems)
+
+    def test_second_base_owner_fails(self):
+        text, handles = sample_drawing()
+        records = records_of(text)
+        line = record_with(records, "5", handles["line"])
+        line.insert(line.index(["330", handles["model"]]), ["330", handles["model"]])
+        self.assert_structure_fails(
+            text_of(records), f"LINE is not owned by the *MODEL_SPACE BLOCK_RECORD ({handles['model']}).",
+        )
+
+    def test_paper_space_entity_owned_by_model_space_fails(self):
+        text, handles = sample_drawing()
+        records = records_of(text)
+        set_group(record_with(records, "5", handles["circle"]), "330", handles["model"])
+        self.assert_structure_fails(
+            text_of(records), f"CIRCLE is not owned by the *PAPER_SPACE BLOCK_RECORD ({handles['paper']}).",
+        )
+
+    def test_handle_problems_fail(self):
+        text, handles = sample_drawing()
+        records = records_of(text)
+        header = record_with(records, "9", "$HANDSEED")
+        handles_in_file = [
+            value for record in records if record is not header for key, value in record if key in ("5", "105")
+        ]
+        highest = max(int(value, 16) for value in handles_in_file)
+        cases = {
+            "duplicate": (lambda records: set_group(record_with(records, "5", handles["line"]), "5", handles["circle"]),
+                          f"Duplicate handle {handles['circle']}; first used on line"),
+            "missing": (lambda records: record_with(records, "5", handles["line"]).remove(["5", handles["line"]]),
+                        "LINE needs exactly one handle (group 5)."),
+            "low seed": (lambda records: set_group(record_with(records, "9", "$HANDSEED"), "5", format(highest, "X")),
+                         f"$HANDSEED {highest:X} is not above the highest handle."),
+            "no seed": (remove_handle_seed, "$HANDSEED is missing or not a hex handle (group 5)."),
+        }
+        for name, (edit, message) in cases.items():
+            with self.subTest(case=name):
+                records = records_of(text)
+                edit(records)
+                result, problems = self.check_text(text_of(records))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertTrue(any(problem.startswith(message) for problem in problems), problems)
+
+    def test_unresolved_owner_and_reference_handles_fail(self):
+        text, handles = sample_drawing()
+        records = records_of(text)
+        set_group(record_with(records, "2", "0"), "390", "FFFF")
+        set_group(record_with(records, "5", handles["line"]), "330", "ABCDE")
+        self.assert_structure_fails(
+            text_of(records),
+            "Group 390 points to missing handle 'FFFF'.", "Group 330 points to missing handle 'ABCDE'.",
+        )
+
+    def test_missing_tables_and_space_records_fail(self):
+        text, _ = sample_drawing()
+        records = records_of(text)
+        view = records.index(record_with(records, "2", "VIEW"))
+        del records[view:view + 2]
+        records.remove(record_with(records, "2", "*Paper_Space"))
+        records.remove(record_with(records, "2", "symbol"))
+        self.assert_structure_fails(
+            text_of(records),
+            "Missing VIEW table.", "Missing *PAPER_SPACE BLOCK_RECORD.", "Block SYMBOL has no BLOCK_RECORD.",
+        )
+
+    def test_raw_pass_keeps_pairs_across_crlf_and_cp1252_bytes(self):
+        text, _ = sample_drawing()
+        data = text.encode("ascii").replace(b"\n", b"\r\n")
+        renamed = data.replace(b"\r\nsymbol\r\n", b"\r\nsym\x85bol\r\n")
+        self.assertNotEqual(renamed, data)
+        self.assertEqual(structure_problems(renamed), [])
+        self.assertEqual(structure_problems(renamed + b"not\r\ngroups"), [])
+        commented = renamed.replace(b"$HANDSEED\r\n", b"$HANDSEED\r\n999\r\nnote\r\n")
+        self.assertNotEqual(commented, renamed)
+        self.assertEqual(structure_problems(commented), [])
+        with self.assertRaisesRegex(ValueError, "line 3: group code 9 has no value"):
+            structure_problems(b"0\nSECTION\n9")
+
+    def test_committed_fixtures_match_their_known_structure(self):
+        for path in sorted((FIXTURES / "ezdxf").glob("*.dxf")):
+            with self.subTest(fixture=path.name):
+                self.assertEqual(structure_problems(path.read_bytes()), [])
+        for path in sorted((FIXTURES / "librecad").glob("*.dxf")):
+            with self.subTest(fixture=path.name):
+                quirks = json.loads(path.with_suffix(".expected.json").read_text())["nativeQuirks"]
+                problems = [item["message"] for item in structure_problems(path.read_bytes())]
+                owners = [message for message in problems if "not owned by the *MODEL_SPACE" in message]
+                self.assertEqual(len(owners), len(quirks["missingEntityOwners"]))
 
     def test_missing_argument_fails(self):
         self.assertEqual(self.run_cli().returncode, 2)
