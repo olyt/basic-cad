@@ -3,7 +3,19 @@ import { valueType } from './tokenize'
 
 export type DxfGroup = readonly [code: number, value: string | number]
 
-/** Writes a group value the way the tokenizer reads that code: plain decimal, whole number or verbatim text. */
+// Matches each UTF-16 unit outside printable ASCII, so a surrogate pair matches as two units.
+const NON_ASCII = /[^\x20-\x7E]/g
+
+/** Escapes text to ASCII with R2000 \U+XXXX escapes; line breaks are escaped too, so pairs never shift. */
+function escapeText(text: string): string {
+    return text.replace(
+        NON_ASCII,
+        (unit) =>
+            `\\U+${unit.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
+    )
+}
+
+/** Writes a group value the way the tokenizer reads that code: plain decimal, whole number or escaped text. */
 function formatValue([code, value]: DxfGroup): string {
     const type = valueType(code)
 
@@ -15,11 +27,8 @@ function formatValue([code, value]: DxfGroup): string {
         return String(value)
     }
 
-    // A line break inside a string would shift every following code/value pair.
-    const singleLine = typeof value === 'string' && !/[\r\n]/.test(value)
-
-    if (type === 'string' && singleLine) {
-        return String(value)
+    if (type === 'string' && typeof value === 'string') {
+        return escapeText(value)
     }
 
     throw new RangeError(`Group ${code} cannot hold ${JSON.stringify(value)}.`)

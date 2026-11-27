@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { writeGroups, type DxfGroup } from './group-writer'
 import { tokenizeDxf } from './tokenize'
+import { decodeUnicodeEscapes } from './unicode-escape'
 
 describe('DXF group writer', () => {
     it('writes each value by its group type with right-aligned codes', () => {
@@ -39,9 +40,30 @@ describe('DXF group writer', () => {
         ).toEqual(groups)
     })
 
+    it.each([
+        ['Café', 'Caf\\U+00E9'],
+        ['План', '\\U+041F\\U+043B\\U+0430\\U+043D'],
+        ['墙', '\\U+5899'],
+        ['😀', '\\U+D83D\\U+DE00'],
+        ['tab\there', 'tab\\U+0009here'],
+        ['two\r\nlines', 'two\\U+000D\\U+000Alines'],
+        ['plain ASCII ~', 'plain ASCII ~'],
+    ])(
+        'escapes %j to ASCII that decodes back to the same text',
+        (text, escaped) => {
+            const written = writeGroups([[2, text]])
+            const result = tokenizeDxf(`${written}  0\nEOF\n`)
+
+            expect(written).toBe(`  2\n${escaped}\n`)
+            expect(written).toMatch(/^[\x20-\x7E\n]*$/)
+            expect(
+                result.kind === 'tokens' &&
+                    decodeUnicodeEscapes(String(result.tokens[0]?.value)),
+            ).toBe(text)
+        },
+    )
+
     it.each<DxfGroup>([
-        [1, 'two\nlines'],
-        [1, 'carriage\rreturn'],
         [10, '1.0'],
         [10, Number.NaN],
         [70, 1.5],

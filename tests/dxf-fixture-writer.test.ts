@@ -35,15 +35,16 @@ function importFixture(path: string) {
 
 describe('DXF writer fixture round trip', () => {
     it.each(fixtures)(
-        'rewrites the %s entities within model tolerance',
+        'rewrites %s as an editable drawing with entities within model tolerance',
         (path) => {
             const { options, result } = importFixture(path)
             const { document } = result
 
             expect(document, 'imported document').toBeDefined()
 
-            const { layers, entities, defaults } = document!
+            const { units, layers, entities, defaults } = document!
             const output = writeDxf({
+                units,
                 layers,
                 currentLayerId: defaults.layerId,
                 entities,
@@ -51,12 +52,19 @@ describe('DXF writer fixture round trip', () => {
 
             expect(output.kind).toBe('written')
 
-            const reread = importDxfDrawing(
+            const rewritten = importDxfDrawing(
                 output.kind === 'written' ? output.text : '',
                 { ...options, namespace: 'rewritten' },
-            ).entities
+            )
+            const reread = rewritten.entities
             const names = new Map(layers.map(({ id, name }) => [id, name]))
 
+            // The rewrite drops source quirks, so even preview-only fixtures come back editable.
+            expect(rewritten.decision).toBe('editable')
+            expect(rewritten.document?.units).toBe(units)
+            expect(rewritten.document?.layers.map(({ name }) => name)).toEqual(
+                layers.map(({ name }) => name),
+            )
             expect(reread).toHaveLength(entities.length)
 
             for (const [index, entity] of entities.entries()) {

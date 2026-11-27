@@ -3,6 +3,7 @@ import { createEmptyDocument } from '../document/document'
 import { allocateId, createIdState, type IdState } from '../document/id'
 import { createAciColor } from '../document/properties'
 import { type Entity, type Layer } from '../document/schema'
+import { DRAWING_UNITS } from '../document/units'
 import {
     createArc,
     createCircle,
@@ -27,6 +28,8 @@ const EMPTY_REFERENCE = '../../fixtures/dxf/writer/empty-r2000.dxf'
 const LAYERS_REFERENCE = '../../fixtures/dxf/writer/layers-r2000.dxf'
 const PRIMITIVES_REFERENCE = '../../fixtures/dxf/writer/primitives-r2000.dxf'
 const POLYLINES_REFERENCE = '../../fixtures/dxf/writer/polylines-r2000.dxf'
+const UNICODE_REFERENCE = '../../fixtures/dxf/writer/unicode-r2000.dxf'
+const IMPERIAL = ['inches', 'feet', 'miles', 'microinches', 'mils', 'yards']
 const tolerance = { distance: 1e-7 }
 const DEGREE = Math.PI / 180
 const importOptions = {
@@ -64,16 +67,18 @@ function emptyContent(): DxfContent {
     })
 
     return {
+        units: document.units,
         layers: document.layers,
         currentLayerId: document.defaults.layerId,
         entities: [],
     }
 }
 
-/** Layers covering each written property, with a locked current layer. */
-function layeredContent(): DxfContent {
-    let state: IdState = createIdState('layers', 0)
-    const layer = (name: string, changes: Partial<Layer> = {}): Layer => {
+/** Builds layers with fresh IDs and default properties unless changed. */
+function layerFactory(namespace: string) {
+    let state: IdState = createIdState(namespace, 0)
+
+    return (name: string, changes: Partial<Layer> = {}): Layer => {
         const allocated = allocateId('layer', state)
 
         state = allocated.nextState
@@ -90,6 +95,11 @@ function layeredContent(): DxfContent {
             ...changes,
         }
     }
+}
+
+/** Layers covering each written property, with a locked current layer. */
+function layeredContent(): DxfContent {
+    const layer = layerFactory('layers')
     const layers = [
         layer('0'),
         layer('Outline', {
@@ -111,14 +121,48 @@ function layeredContent(): DxfContent {
         layer('Plan 2', { color: createAciColor(255) }),
     ]
 
-    return { layers, currentLayerId: layers[1]!.id, entities: [] }
+    return {
+        units: 'millimeters',
+        layers,
+        currentLayerId: layers[1]!.id,
+        entities: [],
+    }
+}
+
+/** Cyrillic, Chinese, CP1252 and emoji layer names in an inch drawing, with the emoji layer current. */
+function unicodeContent(): DxfContent {
+    const layer = layerFactory('unicode')
+    const layers = [
+        layer('0'),
+        layer('План'),
+        layer('墙', { color: createAciColor(3) }),
+        layer('Café'),
+        layer('Emoji 😀', { color: createAciColor(6) }),
+    ]
+    const base: DxfContent = {
+        units: 'inches',
+        layers,
+        currentLayerId: layers[4]!.id,
+        entities: [],
+    }
+
+    return withEntities(
+        [
+            [
+                createLine({ x: 0, y: 0 }, { x: 1, y: 1 }),
+                { layerId: layers[1]!.id },
+            ],
+            [createCircle({ x: 2, y: 2 }, 1), { layerId: layers[4]!.id }],
+        ],
+        base,
+    )
 }
 
 /** Model-space entities on the layered drawing, from a list of geometries and property changes. */
 function withEntities(
     items: readonly (readonly [Entity['geometry'], Partial<Entity>?])[],
+    content: DxfContent = layeredContent(),
 ): DxfContent {
-    const content = layeredContent()
     let state: IdState = createIdState('entities', 0)
     const entities = items.map(([geometry, changes]): Entity => {
         const allocated = allocateId('entity', state)
@@ -301,6 +345,9 @@ describe('DXF writer', () => {
         )
         await expect(written(polylinesContent())).toMatchFileSnapshot(
             POLYLINES_REFERENCE,
+        )
+        await expect(written(unicodeContent())).toMatchFileSnapshot(
+            UNICODE_REFERENCE,
         )
     })
 
@@ -609,22 +656,81 @@ describe('DXF writer', () => {
         )
     })
 
-    it('reads back through the importer with only the units left for CAD-057', () => {
-        const result = importDxfDrawing(written(layeredContent()), {
-            fileName: 'layers.dxf',
-            namespace: 'writer-54',
-            modelTolerance: { distance: 1e-7 },
-        })
+    it.each(DRAWING_UNITS)(
+        'writes %s as $INSUNITS and $MEASUREMENT',
+        (units) => {
+            const header = readDxfHeader(
+                tokensOf(written({ ...emptyContent(), units })),
+            )
 
-        expect(result.entities).toEqual([])
-        expect(
-            result.notes.filter(({ kind }) => kind === 'unsupported'),
-        ).toEqual([
-            {
-                kind: 'unsupported',
-                code: 70,
-                message: 'Missing $INSUNITS.',
-            },
-        ])
+            expect(header).toEqual({
+                kind: 'header',
+                header: expect.objectContaining({
+                    units,
+                    unitCode: DRAWING_UNITS.indexOf(units),
+                    measurement: IMPERIAL.includes(units) ? 0 : 1,
+                }),
+            })
+        },
+    )
+
+    it('escapes non-ASCII layer names, emoji included, as ASCII \\U+XXXX text', () => {
+        const text = written(unicodeContent())
+
+        expect(text).toMatch(/^[\x20-\x7E\n]*$/)
+        expect(text).toContain('Emoji \\U+D83D\\U+DE00')
+        expect(text).toContain('\\U+041F\\U+043B\\U+0430\\U+043D')
     })
+
+    it.each([
+        ['empty', emptyContent],
+        ['layered', layeredContent],
+        ['primitives', primitivesContent],
+        ['polylines', polylinesContent],
+        ['unicode', unicodeContent],
+    ])(
+        'imports the written %s drawing back as an editable document',
+        (_name, build) => {
+            const content = build()
+            const result = importDxfDrawing(written(content), importOptions)
+            const document = result.document!
+            const names = new Map(
+                document.layers.map(({ id, name }) => [id, name]),
+            )
+            const current = content.layers.find(
+                ({ id }) => id === content.currentLayerId,
+            )!
+
+            expect(result.decision).toBe('editable')
+            expect(
+                result.notes.filter(({ kind }) => kind === 'unsupported'),
+            ).toEqual([])
+            expect(document.units).toBe(content.units)
+            // toEqual ignores the undefined IDs; the importer allocates its own.
+            expect(
+                document.layers.map((layer) => ({ ...layer, id: undefined })),
+            ).toEqual(
+                content.layers.map((layer) => ({ ...layer, id: undefined })),
+            )
+            expect(names.get(document.defaults.layerId)).toBe(current.name)
+            expect(document.entities).toHaveLength(content.entities.length)
+
+            for (const [index, entity] of content.entities.entries()) {
+                const imported = document.entities[index]!
+
+                expect(names.get(imported.layerId)).toBe(
+                    content.layers.find(({ id }) => id === entity.layerId)!
+                        .name,
+                )
+                expect(imported).toMatchObject({
+                    color: entity.color,
+                    lineweight: entity.lineweight,
+                    linetype: entity.linetype,
+                })
+                expect(
+                    curveDistance(imported.geometry, entity.geometry),
+                ).toBeLessThanOrEqual(1e-12)
+            }
+        },
+    )
 })

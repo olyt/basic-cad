@@ -1,6 +1,7 @@
 import { type LayerId } from '../document/id'
 import { isLayerName, layerNameKey } from '../document/properties'
 import { type Entity, type Layer } from '../document/schema'
+import { DRAWING_UNITS, type DrawingUnits } from '../document/units'
 import {
     entityGroups,
     lineweightCode,
@@ -17,6 +18,7 @@ import {
 } from './handle-allocator'
 
 export interface DxfContent {
+    readonly units: DrawingUnits
     readonly layers: readonly Layer[]
     readonly currentLayerId: LayerId
     readonly entities: readonly Entity[]
@@ -45,6 +47,15 @@ interface TableSpec {
 }
 
 const NO_OWNER = '0'
+// $MEASUREMENT 0 (English) for imperial units; metric (1) for all others, unitless included.
+const IMPERIAL: ReadonlySet<DrawingUnits> = new Set([
+    'inches',
+    'feet',
+    'miles',
+    'microinches',
+    'mils',
+    'yards',
+])
 const FROZEN = 1
 const LOCKED = 4
 const SPACES = ['*Model_Space', '*Paper_Space']
@@ -318,6 +329,10 @@ export function writeDxf(
         [5, handles.seed()],
         [9, '$CLAYER'],
         [8, current.name],
+        [9, '$INSUNITS'],
+        [70, DRAWING_UNITS.indexOf(content.units)],
+        [9, '$MEASUREMENT'],
+        [70, IMPERIAL.has(content.units) ? 0 : 1],
     ]
 
     const text = writeGroups([

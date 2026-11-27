@@ -330,6 +330,8 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(summary["structure"], [])
         self.assertEqual(summary["audit"], {"errors": [], "fixes": []})
         self.assertEqual(summary["version"], "AC1015")
+        self.assertEqual(summary["units"], {"code": 4, "name": "Millimeters"})
+        self.assertEqual(ezdxf.readfile(path).header["$MEASUREMENT"], 1)
         spaces = {space["name"]: space["entities"] for space in summary["spaces"]}
         self.assertEqual(spaces, {"*Model_Space": [], "*Paper_Space": []})
         self.assertIn("0", [layer["name"] for layer in summary["layers"]])
@@ -410,6 +412,22 @@ class CheckerTests(unittest.TestCase):
                     self.assertEqual((vertex["x"], vertex["y"]), (x, y))
                     self.assertEqual((vertex["start_width"], vertex["end_width"]), (0, 0))
                     self.assertAlmostEqual(vertex["bulge"], bulge, places=12)
+
+    def test_basic_cad_unicode_names_and_units_read_back_in_ezdxf(self):
+        path = FIXTURES.parent / "writer/unicode-r2000.dxf"
+        self.assertTrue(path.read_bytes().isascii())
+        result = self.run_cli(str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = json.loads(result.stdout)
+        self.assertEqual((summary["structure"], summary["audit"]), ([], {"errors": [], "fixes": []}))
+        self.assertEqual(summary["units"], {"code": 1, "name": "Inches"})
+        self.assertEqual(ezdxf.readfile(path).header["$MEASUREMENT"], 0)
+        # The surrogate-pair escapes decode to the emoji itself, not to two separate code points.
+        names = {layer["name"] for layer in summary["layers"]}
+        self.assertLessEqual({"0", "План", "墙", "Café", "Emoji 😀"}, names)
+        model = next(space for space in summary["spaces"] if space["name"] == "*Model_Space")["entities"]
+        layers = [(entity["type"], entity["layer"]) for entity in model]
+        self.assertEqual(layers, [("LINE", "План"), ("CIRCLE", "Emoji 😀")])
 
     def test_missing_argument_fails(self):
         self.assertEqual(self.run_cli().returncode, 2)
