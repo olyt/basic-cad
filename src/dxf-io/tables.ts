@@ -3,6 +3,7 @@ import {
     inventoryDxf,
     records,
     type DxfRecord,
+    type DxfInventory,
 } from './inventory'
 import { quoted, type DxfToken } from './tokenize'
 
@@ -27,6 +28,11 @@ export type ReadDxfTables =
       }
 
 type TableError = Extract<ReadDxfTables, { kind: 'error' }>
+type DxfStructure =
+    | (Extract<ReadDxfTables, { kind: 'tables' }> & {
+          readonly inventory: DxfInventory
+      })
+    | TableError
 
 function tableError(line: number, message: string): TableError {
     return { kind: 'error', line, message }
@@ -78,7 +84,7 @@ function tableName(
 }
 
 // Raw records remain intact; group 70 is a capacity hint, not an entry count.
-export function readDxfTables(tokens: readonly DxfToken[]): ReadDxfTables {
+export function readDxfStructure(tokens: readonly DxfToken[]): DxfStructure {
     const inventory = inventoryDxf(tokens)
 
     if (inventory.kind === 'error') {
@@ -111,5 +117,13 @@ export function readDxfTables(tokens: readonly DxfToken[]): ReadDxfTables {
         }
     }
 
-    return { kind: 'tables', tables }
+    return { kind: 'tables', tables, inventory: inventory.inventory }
+}
+
+export function readDxfTables(tokens: readonly DxfToken[]): ReadDxfTables {
+    const result = readDxfStructure(tokens)
+
+    return result.kind === 'error'
+        ? result
+        : { kind: 'tables', tables: result.tables }
 }

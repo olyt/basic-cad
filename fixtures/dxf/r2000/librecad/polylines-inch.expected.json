@@ -1,5 +1,5 @@
 {
-    "admissionNote": "Native owner omissions and orphan PLOTSETTINGS are unqualified; preserve original bytes pending CAD-008/CAD-051 policy.",
+    "admissionNote": "Read-only preview for unqualified plot settings and plot-style references. Missing owners are informational.",
     "codepage": "ANSI_1252",
     "currentLayer": "0",
     "editable": false,

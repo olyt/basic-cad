@@ -548,6 +548,46 @@ describe('DXF raw inventory', () => {
         ])
     })
 
+    it('lists groups left on SECTION, ENDSEC and ENDTAB records', () => {
+        // Without its 0 group, the first entity's groups join the SECTION record.
+        const inventory = inventoryOf(`
+            0 SECTION
+            2 HEADER
+            9 $ACADVER
+            1 AC1015
+            0 ENDSEC
+            0 SECTION
+            2 TABLES
+            0 TABLE
+            2 LAYER
+            0 ENDTAB
+            5 AA
+            0 ENDSEC
+            0 SECTION
+            2 ENTITIES
+            8 0
+            10 1
+            0 ENDSEC
+            70 1
+        `)
+        const strays = [
+            ['ENDTAB', 5, 'AA', 21],
+            ['SECTION', 8, '0', 29],
+            ['SECTION', 10, 1, 31],
+            ['ENDSEC', 70, 1, 35],
+        ] as const
+
+        expect(inventory.unsupported).toEqual(
+            strays.map(([record, code, value, line]) => ({
+                kind: 'attribute',
+                record,
+                code,
+                value,
+                line,
+            })),
+        )
+    })
+
     it('ignores comments anywhere', () => {
         expect(
             inventoryOf(`

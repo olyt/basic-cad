@@ -121,13 +121,17 @@ const COMMENT = 999
 const APP_GROUP = 102
 const XDATA_APP = 1001
 const FIRST_XDATA_CODE = 1000
-const STANDARD_SECTIONS: ReadonlySet<string> = new Set([
-    'HEADER',
+// These sections hold 0 records, so their SECTION record carries only its name.
+const RECORD_SECTIONS: ReadonlySet<string> = new Set([
     'CLASSES',
     'TABLES',
     'BLOCKS',
     'ENTITIES',
     'OBJECTS',
+])
+const STANDARD_SECTIONS: ReadonlySet<string> = new Set([
+    'HEADER',
+    ...RECORD_SECTIONS,
 ])
 // R2000 keeps model and paper space entities in ENTITIES, so these definitions stay empty.
 const LAYOUT_BLOCK = /^\*(?:model_space|paper_space\d*)$/i
@@ -202,6 +206,20 @@ export function* records(tokens: readonly DxfToken[]): Generator<DxfRecord> {
     }
 }
 
+export function* sectionRecords(tokens: readonly DxfToken[]) {
+    let section = ''
+
+    for (const record of records(tokens)) {
+        if (record.type === 'SECTION') {
+            section = String(record.tokens[0]?.value)
+        } else if (record.type === 'ENDSEC') {
+            section = ''
+        } else if (section !== '') {
+            yield { section, record }
+        }
+    }
+}
+
 function valueOf(
     record: DxfRecord,
     code: number,
@@ -215,7 +233,7 @@ function valueOf(
     return undefined
 }
 
-function handleOf(record: DxfRecord): { handle?: string } {
+export function handleOf(record: DxfRecord): { handle?: string } {
     const groups = attributeGroups(record.tokens, [5]).get(5)!
     const handle = groups[0]?.value
     const valid =
@@ -224,6 +242,34 @@ function handleOf(record: DxfRecord): { handle?: string } {
         handle.trim() !== ''
 
     return valid ? { handle } : {}
+}
+
+// Structural references compare hexadecimal values; reported source handles keep their spelling.
+export function handleKey(
+    value: DxfToken['value'] | undefined,
+): string | undefined {
+    if (typeof value !== 'string' || !/^[\da-f]+$/i.test(value)) {
+        return undefined
+    }
+
+    return value.replace(/^0+(?=.)/, '').toUpperCase()
+}
+
+// Later subclasses can have their own group 330 pointers, including the layout's block record.
+export function ownerGroups(record: DxfRecord): readonly DxfToken[] {
+    const groups: DxfToken[] = []
+
+    for (const token of attributeTokens(record.tokens)) {
+        if (token.code === 100) {
+            break
+        }
+
+        if (token.code === 330) {
+            groups.push(token)
+        }
+    }
+
+    return groups
 }
 
 function nameOf(record: DxfRecord): string | undefined {
@@ -325,6 +371,26 @@ function* unsupportedAttributes(
     }
 }
 
+export function* unsupportedEntityAttributes(
+    record: DxfRecord,
+): Generator<UnsupportedAttribute> {
+    const profile = ENTITY_PROFILES.get(record.type)
+
+    if (profile !== undefined) {
+        yield* unsupportedAttributes(record, profile)
+    }
+}
+
+/** Lists groups after a marker record's own ones, where a damaged 0 group leaves the next record's data. */
+function* strayGroups(
+    record: DxfRecord,
+    own = 0,
+): Generator<UnsupportedAttribute> {
+    for (const { code, value, line } of record.tokens.slice(own)) {
+        yield { kind: 'attribute', record: record.type, code, value, line }
+    }
+}
+
 function closingError(
     scope: Exclude<Scope, TopScope>,
     line: number,
@@ -373,6 +439,12 @@ function openSection(scope: TopScope, record: DxfRecord): Step {
     }
 
     scope.tally.sections.push(section)
+
+    if (RECORD_SECTIONS.has(section.name)) {
+        for (const item of strayGroups(record, 1)) {
+            scope.tally.unsupported.push(item)
+        }
+    }
 
     if (!STANDARD_SECTIONS.has(section.name)) {
         scope.tally.unsupported.push({
@@ -479,6 +551,10 @@ function readRecord(scope: SectionScope): Step {
 
 function stepSection(scope: SectionScope, record: DxfRecord): Step {
     if (record.type === 'ENDSEC') {
+        for (const item of strayGroups(record)) {
+            scope.tally.unsupported.push(item)
+        }
+
         return { kind: 'top', tally: scope.tally }
     }
 
@@ -495,6 +571,10 @@ function stepTable(scope: TableScope, record: DxfRecord): Step {
     const { table } = scope
 
     if (record.type === 'ENDTAB') {
+        for (const item of strayGroups(record)) {
+            scope.tally.unsupported.push(item)
+        }
+
         return { kind: 'section', tally: scope.tally, section: scope.section }
     }
 

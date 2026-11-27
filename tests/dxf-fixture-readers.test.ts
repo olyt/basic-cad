@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { decodeDxfBytes } from '../src/dxf-io/decode-bytes'
+import { readDxfDrawingReport } from '../src/dxf-io/drawing-report'
 import {
     indexDxfReferences,
     readDxfEntityProperties,
@@ -36,6 +37,10 @@ interface Geometry {
 
 interface Manifest extends DxfHeader {
     readonly modelTolerance: { readonly distance: number }
+    readonly nativeQuirks?: {
+        readonly missingEntityOwners: readonly string[]
+        readonly ownerlessPlotSettings: string
+    }
     readonly layers: readonly {
         readonly name: string
         readonly frozen: boolean
@@ -154,6 +159,46 @@ function deviation(actual: Geometry, expected: Geometry): number {
 }
 
 describe('DXF fixture readers', () => {
+    it.each(fixtures)('reports %s in source order', (path) => {
+        const { entities, modelTolerance, nativeQuirks } = manifestOf(path)
+        const result = readDxfDrawingReport(tokensOf(path), modelTolerance)
+
+        if (result.kind === 'error') {
+            throw new Error(`Line ${result.line}: ${result.message}`)
+        }
+
+        expect(result.entities).toMatchObject(
+            entities.map(({ handle, sourceType, classification }) => ({
+                handle,
+                record: { type: sourceType },
+                classification,
+            })),
+        )
+
+        const owners =
+            nativeQuirks?.missingEntityOwners.map((handle) => [
+                'ENTITIES',
+                entities.find((entity) => entity.handle === handle)!.sourceType,
+                handle,
+            ]) ?? []
+
+        if (nativeQuirks) {
+            owners.push([
+                'OBJECTS',
+                'PLOTSETTINGS',
+                nativeQuirks.ownerlessPlotSettings,
+            ])
+        }
+
+        expect(
+            result.missingOwners.map(({ section, record, handle }) => [
+                section,
+                record.type,
+                handle,
+            ]),
+        ).toEqual(owners)
+    })
+
     it.each(fixtures)('reads the %s header', (path) => {
         const expected = manifestOf(path)
 
