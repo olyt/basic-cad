@@ -76,6 +76,7 @@ def inspect_file(path):
         "ezdxf_version": ezdxf.__version__,
         "version": doc.dxfversion,
         "units": {"code": doc.units, "name": unit_name},
+        "current_layer": decode_dxf_unicode(doc.header.get("$CLAYER", "0")),
         "layers": [
             {
                 "name": decode_dxf_unicode(layer.dxf.name),

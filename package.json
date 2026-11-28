@@ -25,7 +25,8 @@
         "bench:polyline": "node scripts/benchmark-polyline.mjs",
         "dxf:check": "node tools/dxf-check/run.mjs",
         "fixtures:dxf": "node tools/dxf-check/run.mjs --fixtures",
-        "test:dxf-check": "node tools/dxf-check/run.mjs --test"
+        "test:dxf-check": "node tools/dxf-check/run.mjs --test",
+        "test:interop": "vitest run --config vitest.interop.config.ts"
     },
     "dependencies": {
         "vue": "3.5.43"

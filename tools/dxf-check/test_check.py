@@ -421,6 +421,7 @@ class CheckerTests(unittest.TestCase):
         summary = json.loads(result.stdout)
         self.assertEqual((summary["structure"], summary["audit"]), ([], {"errors": [], "fixes": []}))
         self.assertEqual(summary["units"], {"code": 1, "name": "Inches"})
+        self.assertEqual(summary["current_layer"], "Emoji 😀")
         self.assertEqual(ezdxf.readfile(path).header["$MEASUREMENT"], 0)
         # The surrogate-pair escapes decode to the emoji itself, not to two separate code points.
         names = {layer["name"] for layer in summary["layers"]}
