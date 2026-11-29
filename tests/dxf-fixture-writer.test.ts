@@ -42,9 +42,11 @@ describe('DXF writer fixture round trip', () => {
 
             expect(document, 'imported document').toBeDefined()
 
-            const { units, layers, entities, defaults } = document!
+            const { units, modelTolerance, layers, entities, defaults } =
+                document!
             const output = writeDxf({
                 units,
+                modelTolerance,
                 layers,
                 currentLayerId: defaults.layerId,
                 entities,

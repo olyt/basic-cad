@@ -3,6 +3,10 @@ import { isLayerName, layerNameKey } from '../document/properties'
 import { type Entity, type Layer } from '../document/schema'
 import { DRAWING_UNITS, type DrawingUnits } from '../document/units'
 import {
+    createModelTolerance,
+    type ModelTolerance,
+} from '../geometry/tolerance'
+import {
     entityGroups,
     lineweightCode,
     planEntity,
@@ -19,6 +23,7 @@ import {
 
 export interface DxfContent {
     readonly units: DrawingUnits
+    readonly modelTolerance: ModelTolerance
     readonly layers: readonly Layer[]
     readonly currentLayerId: LayerId
     readonly entities: readonly Entity[]
@@ -291,7 +296,11 @@ export function writeDxf(
 ): DxfExport {
     const current = currentLayer(content)
     const names = layerNames(content)
-    const plans = content.entities.map((entity) => planEntity(entity, options))
+    const modelTolerance = createModelTolerance(content.modelTolerance.distance)
+    const planOptions = { ...options, modelTolerance }
+    const plans = content.entities.map((entity) =>
+        planEntity(entity, planOptions),
+    )
     const rejections = plans.flatMap((plan) =>
         'rejections' in plan ? plan.rejections : [],
     )

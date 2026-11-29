@@ -95,6 +95,14 @@ def top_level(groups):
             yield group
 
 
+def base_groups(record):
+    """Groups in the base record, before any subclass and outside application data."""
+    for group in top_level(record.groups):
+        if group.code == 100:
+            break
+        yield group
+
+
 def handle_key(value):
     """Uppercase hex without leading zeros, or None if the value is not hex."""
     text = value.strip().upper()
@@ -116,7 +124,7 @@ def collect_handles(records, problems):
     handles = {}
     for record in filter(needs_handle, records):
         code = 105 if record.type == "DIMSTYLE" else 5
-        groups = [group for group in top_level(record.groups) if group.code == code]
+        groups = [group for group in base_groups(record) if group.code == code]
         if len(groups) != 1:
             problems.append(problem(record.line, f"{record.type} needs exactly one handle (group {code})."))
             continue
@@ -132,22 +140,40 @@ def collect_handles(records, problems):
     return handles
 
 
-def handle_seed(records):
-    """The group holding $HANDSEED's value, or None."""
-    header = next((record for record in records if record.type == "SECTION" and record.section == "HEADER"), None)
-    groups = header.groups if header else []
-    for index, group in enumerate(groups[:-1]):
-        if group.code == 9 and group.value.strip() == "$HANDSEED":
-            return groups[index + 1]
-    return None
+def header_variables(header):
+    """Pairs each group 9 name with all its values up to the next variable or the end of HEADER."""
+    name, values = None, []
+    for group in header.groups:
+        if group.code == 9:
+            if name is not None:
+                yield name, values
+            name, values = group, []
+        elif name is not None:
+            values.append(group)
+    if name is not None:
+        yield name, values
 
 
 def check_handle_seed(records, handles, problems):
     """Requires $HANDSEED to be a hex handle above every handle in the file."""
-    seed = handle_seed(records)
-    key = handle_key(seed.value) if seed and seed.code == 5 else None
+    seeds = [
+        (name, values) for header in records if header.type == "SECTION" and header.section == "HEADER"
+        for name, values in header_variables(header) if name.value.strip() == "$HANDSEED"
+    ]
+    if not seeds:
+        problems.append(problem(1, "$HANDSEED is missing or not a hex handle (group 5)."))
+        return
+    if len(seeds) > 1:
+        problems.append(problem(seeds[1][0].line, "Duplicate $HANDSEED in HEADER."))
+        return
+    name, values = seeds[0]
+    if len(values) != 1 or values[0].code != 5:
+        problems.append(problem(name.line, "$HANDSEED needs exactly one group 5 hex handle."))
+        return
+    seed = values[0]
+    key = handle_key(seed.value)
     if key is None:
-        problems.append(problem(seed.line if seed else 1, "$HANDSEED is missing or not a hex handle (group 5)."))
+        problems.append(problem(seed.line, "$HANDSEED needs exactly one group 5 hex handle."))
     elif handles and int(key, 16) <= max(int(handle, 16) for handle in handles):
         problems.append(problem(seed.line, f"$HANDSEED {key} is not above the highest handle."))
 
@@ -173,7 +199,7 @@ def space_records(records, problems):
     for record in records:
         if record.type == "BLOCK_RECORD" and record.section == "TABLES":
             owners.setdefault(first_value(record, 2).upper(), handle_key(first_value(record, 5)))
-    blocks = {record.block for record in records if record.type == "BLOCK"}
+    blocks = {record.block for record in records if record.type == "BLOCK" and record.section == "BLOCKS"}
     for name in SPACES.values():
         if name not in owners:
             problems.append(problem(1, f"Missing {name} BLOCK_RECORD."))
@@ -184,13 +210,7 @@ def space_records(records, problems):
 
 def base_owners(record):
     """Owner groups (330) before the first subclass marker, outside application groups."""
-    owners = []
-    for group in top_level(record.groups):
-        if group.code == 100:
-            break
-        if group.code == 330:
-            owners.append(handle_key(group.value))
-    return owners
+    return [handle_key(group.value) for group in base_groups(record) if group.code == 330]
 
 
 def owning_space(record):
@@ -207,8 +227,22 @@ def is_owned(record):
 
 
 def check_owners(records, owners, problems):
-    """Requires blocks and entities to be owned by their space's BLOCK_RECORD alone."""
-    for record in filter(is_owned, records):
+    """Check space ownership and the parent of each compound entity's closing SEQEND."""
+    parent = None
+    child_type = None
+    for record in records:
+        if record.type == "SEQEND" and is_owned(record):
+            if parent is None or base_owners(record) != [parent]:
+                problems.append(problem(record.line, "SEQEND must be owned by its enclosing POLYLINE or INSERT."))
+            parent, child_type = None, None
+            continue
+        if record.type != child_type:
+            parent, child_type = None, None
+        if not is_owned(record):
+            continue
+        if record.type == "POLYLINE" or (record.type == "INSERT" and first_value(record, 66) == "1"):
+            parent = handle_key(first_value(record, 5))
+            child_type = "VERTEX" if record.type == "POLYLINE" else "ATTRIB"
         space = owning_space(record)
         expected = owners.get(space)
         if expected is None:
@@ -224,8 +258,14 @@ def structure_problems(data):
     """Lists raw structure problems in an ASCII DXF file; raises ValueError if it cannot be split into groups."""
     records = read_records(read_groups(data))
     sections = {record.section for record in records if record.type == "SECTION"}
-    tables = {first_value(record, 2).upper() for record in records if record.type == "TABLE"}
     problems = [problem(1, f"Missing {name} section.") for name in REQUIRED_SECTIONS if name not in sections]
+    tables = set()
+    for record in records:
+        if record.type == "TABLE":
+            if record.section == "TABLES":
+                tables.add(first_value(record, 2).upper())
+            else:
+                problems.append(problem(record.line, "TABLE belongs in the TABLES section."))
     problems += [problem(1, f"Missing {name} table.") for name in REQUIRED_TABLES if name not in tables]
     handles = collect_handles(records, problems)
     check_handle_seed(records, handles, problems)

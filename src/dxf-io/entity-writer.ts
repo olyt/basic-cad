@@ -6,20 +6,26 @@ import {
     type LineweightMode,
 } from '../document/properties'
 import { type Entity } from '../document/schema'
-import { segmentToBulge, type BulgeSegment } from '../geometry/bulge'
+import { type BulgeSegment } from '../geometry/bulge'
 import {
     type Arc,
     type Circle,
     type Line,
     type Polyline,
 } from '../geometry/curve'
+import { type ModelTolerance } from '../geometry/tolerance'
 import { type Vector2 } from '../geometry/vector'
+import { exportArcAngles } from './arc-export'
 import { type DxfGroup } from './group-writer'
-import { arcAnglesFromDegrees } from './primitives'
+import { checkPolylineVertices } from './polyline-export'
 
 export interface DxfExportOptions {
-    // Write a polyline that has a segment without an exact bulge as separate LINE and ARC entities.
+    // Preserve a polyline that cannot share DXF vertices by writing its original segments separately.
     readonly decomposePolylines?: boolean
+}
+
+interface DxfPlanOptions extends DxfExportOptions {
+    readonly modelTolerance: ModelTolerance
 }
 
 export interface DxfRejection {
@@ -57,7 +63,6 @@ export type EntityPlan =
 
 const BY_LAYER_COLOR = 256
 const CLOSED = 1
-const DEGREES_PER_RADIAN = 180 / Math.PI
 const LINEWEIGHT_CODES: Readonly<Record<LineweightMode, number>> = {
     'by-layer': -1,
     'by-block': -2,
@@ -69,8 +74,7 @@ const LINETYPE_NAMES: Readonly<Record<Linetype, string>> = {
     continuous: 'Continuous',
 }
 const ARC_MESSAGE =
-    'Arc degrees would become a zero or full turn, losing the arc.'
-const BULGE_MESSAGE = 'Segment has no exact LWPOLYLINE bulge.'
+    'ARC angles cannot preserve the geometry within model tolerance.'
 
 /** Lineweight in hundredths of a millimeter, or the code of an inherited or default mode. */
 export function lineweightCode(lineweight: EntityLineweight): number {
@@ -93,13 +97,6 @@ function point(code: number, { x, y }: Vector2): DxfGroup[] {
     ]
 }
 
-/** Converts radians to degrees in [0, 360]; a tiny negative angle can round up to 360. */
-function degreesOf(radians: number): number {
-    const remainder = (radians * DEGREES_PER_RADIAN) % 360
-
-    return remainder < 0 ? remainder + 360 : remainder
-}
-
 /** LINE start and end. */
 function lineGeometry(line: Line): DxfGroup[] {
     return [[100, 'AcDbLine'], ...point(10, line.start), ...point(11, line.end)]
@@ -113,34 +110,20 @@ function circleGeometry({
     return [[100, 'AcDbCircle'], ...point(10, center), [40, radius]]
 }
 
-/** ARC counterclockwise in degrees, so a clockwise arc runs from its end to its start; undefined if unwritable. */
-function arcGeometry(arc: Arc): DxfGroup[] | undefined {
-    const { startAngle, sweep } = arc
-    const clockwise = sweep < 0
-    const from = degreesOf(clockwise ? startAngle + sweep : startAngle)
-    const to = degreesOf(clockwise ? startAngle : startAngle + sweep)
+/** ARC center, radius and degree angles, or undefined when no angles preserve it. */
+function arcGeometry(
+    arc: Arc,
+    tolerance: ModelTolerance,
+): DxfGroup[] | undefined {
+    const pair = exportArcAngles(arc, tolerance)
 
-    // The reader would turn these degrees into a zero or full turn.
-    if (arcAnglesFromDegrees(from, to) === undefined) {
+    if (pair === undefined) {
         return undefined
     }
+
+    const [from, to] = pair
 
     return [...circleGeometry(arc), [100, 'AcDbArc'], [50, from], [51, to]]
-}
-
-/** The segment's start vertex and bulge, or undefined when no bulge reproduces it exactly. */
-function bulgeOf(
-    segment: Polyline['segments'][number],
-): BulgeSegment | undefined {
-    try {
-        return segmentToBulge(segment)
-    } catch (error) {
-        if (!(error instanceof RangeError)) {
-            throw error
-        }
-
-        return undefined
-    }
 }
 
 /** LWPOLYLINE vertices with bulges; an open polyline adds its end as a last vertex without a bulge. */
@@ -187,11 +170,14 @@ function rejected(
 }
 
 /** Each segment as its own LINE or ARC entity with the polyline's properties. */
-function decompose(entity: Entity, polyline: Polyline): EntityPlan {
-    const parts = polyline.segments.map((segment) =>
+function decompose(
+    entity: Entity & { readonly geometry: Polyline },
+    tolerance: ModelTolerance,
+): EntityPlan {
+    const parts = entity.geometry.segments.map((segment) =>
         segment.type === 'line'
             ? { type: 'LINE', geometry: lineGeometry(segment) }
-            : { type: 'ARC', geometry: arcGeometry(segment) },
+            : { type: 'ARC', geometry: arcGeometry(segment, tolerance) },
     )
     const failures = parts.flatMap(({ geometry }, segment) =>
         geometry === undefined ? [{ segment, message: ARC_MESSAGE }] : [],
@@ -210,7 +196,7 @@ function decompose(entity: Entity, polyline: Polyline): EntityPlan {
         conversion: {
             entityId: entity.id,
             entities: parts.length,
-            message: `Polyline written as ${parts.length} LINE and ARC entities because a segment has no exact bulge.`,
+            message: `Polyline written as ${parts.length} separate entities to preserve its geometry.`,
         },
     }
 }
@@ -218,12 +204,11 @@ function decompose(entity: Entity, polyline: Polyline): EntityPlan {
 /** An LWPOLYLINE, or with the fallback, separate entities when a segment has no exact bulge. */
 function planPolyline(
     entity: Entity & { readonly geometry: Polyline },
-    options: DxfExportOptions,
+    options: DxfPlanOptions,
 ): EntityPlan {
-    const bulges = entity.geometry.segments.map(bulgeOf)
-    const written = bulges.filter((bulge) => bulge !== undefined)
-    const failures = bulges.flatMap((bulge, segment) =>
-        bulge === undefined ? [{ segment, message: BULGE_MESSAGE }] : [],
+    const { written, failures } = checkPolylineVertices(
+        entity.geometry,
+        options.modelTolerance,
     )
 
     if (failures.length === 0) {
@@ -234,14 +219,14 @@ function planPolyline(
     }
 
     return options.decomposePolylines
-        ? decompose(entity, entity.geometry)
+        ? decompose(entity, options.modelTolerance)
         : rejected(entity, failures)
 }
 
 /** Plans the records for one entity; nothing is flattened or decomposed without the explicit option. */
 export function planEntity(
     entity: Entity,
-    options: DxfExportOptions,
+    options: DxfPlanOptions,
 ): EntityPlan {
     const { geometry } = entity
 
@@ -258,7 +243,7 @@ export function planEntity(
             })
 
         case 'arc': {
-            const groups = arcGeometry(geometry)
+            const groups = arcGeometry(geometry, options.modelTolerance)
 
             return groups === undefined
                 ? rejected(entity, [{ message: ARC_MESSAGE }])

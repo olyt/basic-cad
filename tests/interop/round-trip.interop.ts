@@ -7,11 +7,16 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { type Curve } from '../../src/geometry/curve'
+import { applyChangeSet } from '../../src/document/apply-change-set'
+import { allocateId } from '../../src/document/id'
+import { createAciColor } from '../../src/document/properties'
+import { type DrawingDocument } from '../../src/document/schema'
+import { createArc, type Curve } from '../../src/geometry/curve'
 import { bulgeToSegment } from '../../src/geometry/bulge'
+import { transformCurve } from '../../src/geometry/transform'
 import { writeDxf } from '../../src/dxf-io/dxf-writer'
 import { importDxfBytes } from '../../src/dxf-io/import-drawing'
 import { arcAnglesFromDegrees } from '../../src/dxf-io/primitives'
@@ -84,8 +89,8 @@ const LINETYPE_NAMES: Readonly<Record<string, string>> = {
 
 afterAll(() => rmSync(output, { recursive: true, force: true }))
 
-/** Imports a fixture, writes its document again and saves the result for the checker. */
-function reexport(path: string) {
+/** Imports a corpus fixture with its expected-results manifest. */
+function readFixture(path: string) {
     const source = join(corpus, path)
     const manifest = JSON.parse(
         readFileSync(source.replace(/\.dxf$/, '.expected.json'), 'utf8'),
@@ -96,14 +101,15 @@ function reexport(path: string) {
         modelTolerance: manifest.modelTolerance,
         codec: decodeText,
     })
-    const document = imported.document
 
-    if (document === undefined) {
-        throw new Error(`${path} has no importable document.`)
-    }
+    return { imported, manifest }
+}
 
+/** Writes the document, runs dxf:check on it and returns ezdxf's summary. */
+function exportAndCheck(document: DrawingDocument, name: string): Summary {
     const written = writeDxf({
         units: document.units,
+        modelTolerance: document.modelTolerance,
         layers: document.layers,
         currentLayerId: document.defaults.layerId,
         entities: document.entities,
@@ -113,23 +119,17 @@ function reexport(path: string) {
         throw new Error(JSON.stringify(written.rejections))
     }
 
-    const target = join(output, path.replaceAll('/', '-'))
+    const target = join(output, name.replaceAll('/', '-'))
 
     writeFileSync(target, written.text)
 
-    return { manifest, target }
-}
-
-/** Runs `npm run dxf:check` on a file: raw structure first, then the ezdxf audit. */
-function dxfCheck(path: string) {
-    const result = spawnSync(process.execPath, [checker, path], {
+    const result = spawnSync(process.execPath, [checker, target], {
         encoding: 'utf8',
     })
-    const summary = result.stdout
-        ? (JSON.parse(result.stdout) as Summary)
-        : undefined
 
-    return { status: result.status, stderr: result.stderr, summary }
+    expect(result.status, result.stderr).toBe(0)
+
+    return JSON.parse(result.stdout) as Summary
 }
 
 /** A 2D point from ezdxf's [x, y, z], which must lie in the drawing plane. */
@@ -212,13 +212,63 @@ function writtenLayer(layer: Manifest['layers'][number]) {
 }
 
 describe('DXF interop round trip', () => {
+    it('renders a nearly complete ARC in ezdxf across all four quadrants', () => {
+        const { imported } = readFixture('ezdxf/primitives-mm.dxf')
+        const doc = imported.document!
+        const source = doc.entities.find(
+            ({ geometry }) => geometry.type === 'arc',
+        )!
+        const geometry = createArc({
+            center: { x: 0, y: 0 },
+            radius: 10,
+            startAngle: 1.718,
+            sweep: 2 * Math.PI - 2 ** -50,
+        })
+        const edited = applyChangeSet(doc, {
+            documentId: doc.id,
+            baseRevision: doc.revision,
+            entities: { updates: [{ ...source, geometry }] },
+        })
+        const name = 'nearly-complete-arc.dxf'
+
+        exportAndCheck(edited, name)
+
+        const python = join(
+            dirname(checker),
+            '.venv',
+            process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
+        )
+        const probe = [
+            'import ezdxf, json, sys',
+            'arc = ezdxf.readfile(sys.argv[1]).modelspace().query("ARC")[0]',
+            'points = list(arc.flattening(0.01))',
+            'print(json.dumps([(p.x, p.y) for p in points]))',
+        ].join('\n')
+        const result = spawnSync(python, ['-c', probe, join(output, name)], {
+            encoding: 'utf8',
+        })
+
+        expect(result.status, result.stderr).toBe(0)
+
+        const points = JSON.parse(result.stdout) as [number, number][]
+
+        for (const axis of [0, 1] as const) {
+            const values = points.map((point) => point[axis])
+
+            expect(Math.min(...values)).toBeLessThan(-9.98)
+            expect(Math.max(...values)).toBeGreaterThan(9.98)
+        }
+    })
+
     it.each(fixtures)(
         're-exports %s as a file that ezdxf checks clean and reads as expected',
         (path) => {
-            const { manifest, target } = reexport(path)
-            const { status, stderr, summary } = dxfCheck(target)
+            const { manifest, imported } = readFixture(path)
 
-            expect(status, stderr).toBe(0)
+            expect(imported.document, path).toBeDefined()
+
+            const summary = exportAndCheck(imported.document!, path)
+
             expect(summary).toMatchObject({
                 version: 'AC1015',
                 units: { code: manifest.unitCode },
@@ -226,7 +276,7 @@ describe('DXF interop round trip', () => {
             })
 
             const layers = new Map(
-                summary!.layers.map((layer) => [layer.name, layer]),
+                summary.layers.map((layer) => [layer.name, layer]),
             )
 
             for (const layer of manifest.layers) {
@@ -245,7 +295,7 @@ describe('DXF interop round trip', () => {
             const expected = manifest.entities.filter(
                 ({ geometry }) => geometry !== null,
             )
-            const model = summary!.spaces.find(
+            const model = summary.spaces.find(
                 ({ name }) => name === '*Model_Space',
             )!
 
@@ -268,6 +318,95 @@ describe('DXF interop round trip', () => {
                     curveDistance(
                         curveOf(entity.type, entity.geometry),
                         item.geometry!,
+                    ),
+                ).toBeLessThanOrEqual(manifest.modelTolerance.distance)
+            }
+        },
+    )
+
+    it.each(['ezdxf/primitives-mm.dxf', 'ezdxf/polylines-inch.dxf'])(
+        'exports the edited document for %s',
+        (path) => {
+            const { imported, manifest } = readFixture(path)
+
+            if (imported.decision !== 'editable') {
+                throw new Error(`Expected an editable fixture: ${path}`)
+            }
+
+            const { document } = imported
+            const allocated = allocateId('layer', imported.idState)
+            const layer = {
+                ...document.layers.find(({ name }) => name === '0')!,
+                id: allocated.id,
+                name: 'Revised',
+                color: createAciColor(3),
+            }
+            let state = allocated.nextState
+            const copies = document.entities.map(({ geometry }) => {
+                const next = allocateId('entity', state)
+
+                state = next.nextState
+
+                return { ...document.defaults, id: next.id, geometry }
+            })
+            const added = applyChangeSet(document, {
+                documentId: document.id,
+                baseRevision: document.revision,
+                layers: { creates: [layer] },
+                entities: { creates: copies },
+                settings: {
+                    units: document.units,
+                    modelTolerance: document.modelTolerance,
+                    defaultLineweight: document.defaultLineweight,
+                    defaults: { ...document.defaults, layerId: layer.id },
+                },
+            })
+            const move = {
+                transform: { type: 'move', offset: { x: 12, y: -7 } },
+                modelTolerance: added.modelTolerance,
+            } as const
+            const edited = applyChangeSet(added, {
+                documentId: added.id,
+                baseRevision: added.revision,
+                entities: {
+                    deletes: document.entities.map(({ id }) => id),
+                    updates: copies.map((entity) => ({
+                        ...entity,
+                        layerId: layer.id,
+                        geometry: transformCurve(entity.geometry, move),
+                        lineweight: 35,
+                    })),
+                },
+            })
+            const summary = exportAndCheck(edited, `edited-${basename(path)}`)
+            const model = summary.spaces.find(
+                ({ name }) => name === '*Model_Space',
+            )!
+
+            expect(summary.current_layer).toBe('Revised')
+            expect(summary.units.code).toBe(manifest.unitCode)
+            expect(summary.layers).toContainEqual(
+                expect.objectContaining({ name: 'Revised', color: 3 }),
+            )
+            expect(model.entities.map(({ type }) => type)).toEqual(
+                manifest.entities.map(({ sourceType }) => sourceType),
+            )
+
+            for (const [index, entity] of model.entities.entries()) {
+                const expected = transformCurve(
+                    manifest.entities[index]!.geometry!,
+                    move,
+                )
+
+                expect(entity).toMatchObject({
+                    layer: 'Revised',
+                    color: 256,
+                    lineweight: 35,
+                })
+                expect(
+                    curveDistance(
+                        curveOf(entity.type, entity.geometry),
+                        expected,
                     ),
                 ).toBeLessThanOrEqual(manifest.modelTolerance.distance)
             }

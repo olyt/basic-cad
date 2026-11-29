@@ -54,5 +54,8 @@ jobs:
             - name: Test DXF checker
               run: npm run test:dxf-check
 
+            - name: Verify DXF round trips
+              run: npm run test:interop
+
             - name: Build application
               run: npm run build

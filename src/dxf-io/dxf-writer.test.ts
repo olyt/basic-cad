@@ -68,6 +68,7 @@ function emptyContent(): DxfContent {
 
     return {
         units: document.units,
+        modelTolerance: document.modelTolerance,
         layers: document.layers,
         currentLayerId: document.defaults.layerId,
         entities: [],
@@ -123,6 +124,7 @@ function layeredContent(): DxfContent {
 
     return {
         units: 'millimeters',
+        modelTolerance: tolerance,
         layers,
         currentLayerId: layers[1]!.id,
         entities: [],
@@ -141,6 +143,7 @@ function unicodeContent(): DxfContent {
     ]
     const base: DxfContent = {
         units: 'inches',
+        modelTolerance: tolerance,
         layers,
         currentLayerId: layers[4]!.id,
         entities: [],
@@ -534,6 +537,79 @@ describe('DXF writer', () => {
         }
     })
 
+    it.each([1, -1])('preserves a nearly full arc in direction %i', (sign) => {
+        const arc = createArc({
+            center: { x: 0, y: 0 },
+            radius: 10,
+            startAngle: 1.718,
+            sweep: sign * (2 * Math.PI - 2 ** -50),
+        })
+        const result = importDxfDrawing(
+            written(withEntities([[arc]])),
+            importOptions,
+        )
+        const restored = result.entities[0]?.value?.geometry
+
+        expect(result.decision).toBe('editable')
+        expect(restored).toMatchObject({
+            type: 'arc',
+            center: arc.center,
+            radius: arc.radius,
+        })
+        expect((restored as Arc).sweep).toBeCloseTo(Math.abs(arc.sweep), 14)
+        expect(curveDistance(restored!, arc)).toBeLessThanOrEqual(
+            tolerance.distance,
+        )
+    })
+
+    it('honors the drawing tolerance when rounding the angles of a large-radius arc', () => {
+        const arc = createArc({
+            center: { x: 0, y: 0 },
+            radius: 1e12,
+            startAngle: 1.718,
+            sweep: 1.1,
+        })
+        const content = withEntities([[arc]])
+        const looser = { distance: 0.001 }
+
+        expect(writeDxf(content)).toMatchObject({
+            kind: 'rejected',
+            rejections: [{ entityId: content.entities[0]!.id }],
+        })
+
+        const text = written({ ...content, modelTolerance: looser })
+        const restored = importDxfDrawing(text, {
+            ...importOptions,
+            modelTolerance: looser,
+        })
+
+        expect(restored.decision).toBe('editable')
+        expect(
+            curveDistance(restored.entities[0]!.value!.geometry, arc),
+        ).toBeLessThanOrEqual(looser.distance)
+    })
+
+    it('writes a very short arc wherever it starts', () => {
+        const arcs = [5, 300].map((degrees) =>
+            createArc({
+                center: { x: 0, y: 0 },
+                radius: 1e4,
+                startAngle: degrees * DEGREE,
+                sweep: 1e-9,
+            }),
+        )
+        const restored = importDxfDrawing(
+            written(withEntities(arcs.map((arc) => [arc]))),
+            importOptions,
+        )
+
+        for (const [index, arc] of arcs.entries()) {
+            expect(
+                curveDistance(restored.entities[index]!.value!.geometry, arc),
+            ).toBeLessThanOrEqual(tolerance.distance)
+        }
+    })
+
     it('rejects an arc that degrees would turn into a zero turn, naming it', () => {
         const content = withEntities([
             [
@@ -552,7 +628,7 @@ describe('DXF writer', () => {
                 {
                     entityId: content.entities[0]!.id,
                     message:
-                        'Arc degrees would become a zero or full turn, losing the arc.',
+                        'ARC angles cannot preserve the geometry within model tolerance.',
                 },
             ],
         })
@@ -574,6 +650,110 @@ describe('DXF writer', () => {
                 curveDistance(read.value!.geometry, entity.geometry),
             ).toBeLessThanOrEqual(1e-12)
         }
+    })
+
+    it.each([false, true])(
+        'reports the segment a shared vertex would collapse (closed=%s)',
+        (closed) => {
+            const origin = { x: 0, y: 0 }
+            const far = { x: 1, y: 0 }
+            const short = createLine(origin, { x: 5e-8, y: 0 })
+            const long = createLine(origin, far)
+            const segments = closed
+                ? [long, createLine(far, origin), short]
+                : [short, long]
+            const polyline = createPolyline({ segments, closed }, tolerance)
+            const content = withEntities([[polyline]])
+            const entityId = content.entities[0]!.id
+
+            expect(writeDxf(content)).toMatchObject({
+                kind: 'rejected',
+                rejections: [{ entityId, segment: closed ? 2 : 0 }],
+            })
+
+            const result = writeDxf(content, { decomposePolylines: true })
+
+            expect(result).toMatchObject({
+                kind: 'written',
+                conversions: [{ entityId, entities: segments.length }],
+            })
+
+            const read = importDxfDrawing(
+                result.kind === 'written' ? result.text : '',
+                importOptions,
+            )
+
+            expect(read.decision).toBe('editable')
+            expect(read.entities.map((e) => e.value?.geometry)).toEqual(
+                segments,
+            )
+        },
+    )
+
+    it.each([1, -1])(
+        'detects an amplified arc-center shift at a polyline joint (direction %i)',
+        (sign) => {
+            const arc = createArc({
+                center: { x: 0, y: 0 },
+                radius: 1,
+                startAngle: 0,
+                sweep: sign * (2 * Math.PI - 1e-5),
+            })
+            const { end } = segmentEndpoints(arc)
+            const line = createLine(
+                { x: end.x + 5e-8, y: end.y },
+                { x: 2, y: 0 },
+            )
+            const polyline = createPolyline(
+                { closed: false, segments: [arc, line] },
+                tolerance,
+            )
+            const content = withEntities([[polyline]])
+
+            expect(writeDxf(content)).toMatchObject({
+                kind: 'rejected',
+                rejections: [{ segment: 0 }],
+            })
+
+            const restored = importDxfDrawing(
+                written(content, { decomposePolylines: true }),
+                importOptions,
+            )
+
+            expect(restored.decision).toBe('editable')
+            expect(
+                curveDistance(restored.entities[0]!.value!.geometry, arc),
+            ).toBeLessThanOrEqual(tolerance.distance)
+            expect(restored.entities[1]!.value!.geometry).toEqual(line)
+        },
+    )
+
+    it('keeps an ordinary joint gap within tolerance as a single polyline', () => {
+        const polyline = createPolyline(
+            {
+                closed: false,
+                segments: [
+                    createLine({ x: 0, y: 0 }, { x: 1, y: 0 }),
+                    createLine({ x: 1, y: 5e-8 }, { x: 2, y: 0 }),
+                ],
+            },
+            tolerance,
+        )
+        const output = writeDxf(withEntities([[polyline]]), {
+            decomposePolylines: true,
+        })
+
+        expect(output).toMatchObject({ kind: 'written', conversions: [] })
+
+        const restored = importDxfDrawing(
+            output.kind === 'written' ? output.text : '',
+            importOptions,
+        )
+
+        expect(restored.decision).toBe('editable')
+        expect(
+            curveDistance(restored.entities[0]!.value!.geometry, polyline),
+        ).toBeLessThanOrEqual(tolerance.distance)
     })
 
     it('rejects a polyline segment without an exact bulge, naming the entity and segment', () => {
@@ -638,7 +818,7 @@ describe('DXF writer', () => {
                     entityId: content.entities[0]!.id,
                     segment: 1,
                     message:
-                        'Arc degrees would become a zero or full turn, losing the arc.',
+                        'ARC angles cannot preserve the geometry within model tolerance.',
                 },
             ],
         })

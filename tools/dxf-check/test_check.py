@@ -297,6 +297,65 @@ class CheckerTests(unittest.TestCase):
             "Missing VIEW table.", "Missing *PAPER_SPACE BLOCK_RECORD.", "Block SYMBOL has no BLOCK_RECORD.",
         )
 
+    def test_required_table_in_classes_fails_although_ezdxf_accepts_it(self):
+        records = records_of((FIXTURES.parent / "writer/primitives-r2000.dxf").read_text())
+        start = records.index(record_with(records, "2", "VPORT"))
+        table = records[start:start + 2]
+        self.assertEqual(table[-1], [["0", "ENDTAB"]])
+        del records[start:start + 2]
+        at = records.index(record_with(records, "2", "CLASSES")) + 1
+        records[at:at] = table
+        edited = text_of(records)
+        self.assertTrue(self.ezdxf_accepts(edited))
+        self.assert_structure_fails(edited, "Missing VPORT table.", "TABLE belongs in the TABLES section.")
+
+    def test_a_second_handle_seed_fails_even_if_the_first_is_valid(self):
+        original = (FIXTURES.parent / "writer/primitives-r2000.dxf").read_text()
+        for second in ("1", "FFFFFF"):
+            with self.subTest(second=second):
+                records = records_of(original)
+                record_with(records, "9", "$HANDSEED").extend([["9", "$HANDSEED"], ["5", second]])
+                edited = text_of(records)
+                self.assertTrue(self.ezdxf_accepts(edited))
+                self.assert_structure_fails(edited, "Duplicate $HANDSEED in HEADER.")
+
+    def test_handle_seed_requires_one_value_with_group_five(self):
+        original, _ = sample_drawing()
+        for fields in ([], [["5", "FFFF"], ["5", "FFFE"]], [["1", "FFFF"]]):
+            with self.subTest(fields=fields):
+                records = records_of(original)
+                header = record_with(records, "9", "$HANDSEED")
+                index = header.index(["9", "$HANDSEED"]) + 1
+                header[index:index + 1] = fields
+                problems = structure_problems(text_of(records).encode("ascii"))
+                self.assertIn("$HANDSEED needs exactly one group 5 hex handle.", [item["message"] for item in problems])
+
+    def test_handle_in_subclass_cannot_supply_an_entity_identity(self):
+        original, handles = sample_drawing()
+        records = records_of(original)
+        line = record_with(records, "5", handles["line"])
+        line.remove(["5", handles["line"]])
+        line.insert(line.index(["100", "AcDbEntity"]) + 1, ["5", handles["line"]])
+        self.assert_structure_fails(text_of(records), "LINE needs exactly one handle (group 5).")
+
+    def test_sequence_end_uses_the_enclosing_entity_owner(self):
+        doc = ezdxf.new("R2000")
+        block = doc.blocks.new("Symbol")
+        block.add_attdef("TAG", (0, 0))
+        block.add_polyline2d([(0, 0), (1, 2)])
+        for space in [doc.modelspace(), doc.paperspace()]:
+            space.add_blockref("Symbol", (0, 0)).add_auto_attribs({"TAG": "text"})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "compound.dxf"
+            doc.saveas(path)
+            result = self.run_cli(str(path))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            records = records_of(path.read_text())
+        end = record_with(records, "0", "SEQEND")
+        set_group(end, "330", doc.modelspace().block_record.dxf.handle)
+        problems = structure_problems(text_of(records).encode("ascii"))
+        self.assertIn("SEQEND must be owned by its enclosing POLYLINE or INSERT.", [p["message"] for p in problems])
+
     def test_raw_pass_keeps_pairs_across_crlf_and_cp1252_bytes(self):
         text, _ = sample_drawing()
         data = text.encode("ascii").replace(b"\n", b"\r\n")
