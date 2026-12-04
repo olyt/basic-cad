@@ -1,9 +1,22 @@
 import { createRenderer } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { drawGrid } from '../viewport/grid'
+import {
+    INITIAL_CAMERA,
+    screenToWorld,
+    worldToScreen,
+    type View,
+} from '../viewport/view-transform'
 import DrawingViewport from './DrawingViewport.vue'
 
 vi.mock('../viewport/grid', () => ({ drawGrid: vi.fn() }))
+
+type Listener = (event: object) => void
+
+/** The view the engine drew last. */
+function lastView(): View {
+    return vi.mocked(drawGrid).mock.lastCall![1]
+}
 
 function mountCanvas(canvas: object) {
     // Vue runs template refs and lifecycle hooks. Only the canvas needs a DOM implementation.
@@ -31,7 +44,9 @@ function viewportBrowser() {
     const frames = new Map<number, FrameRequestCallback>()
     const observers = new Map<object, () => void>()
     const media = new Map<string, Set<() => void>>()
-    const css = { width: 220, height: 140 }
+    const css = { left: 10, top: 20, width: 220, height: 140 }
+    const input = new Map<string, Set<Listener>>()
+    const inputOptions = new Map<string, AddEventListenerOptions>()
     const context = { setTransform: vi.fn(), clearRect: vi.fn() }
     const window = {
         devicePixelRatio: 2,
@@ -69,6 +84,22 @@ function viewportBrowser() {
         height: 150,
         getContext: (kind: string) => (kind === '2d' ? context : null),
         getBoundingClientRect: () => css,
+        setPointerCapture: vi.fn(),
+        // eslint-disable-next-line max-params -- mirrors the DOM addEventListener signature
+        addEventListener(
+            type: string,
+            listener: Listener,
+            options: AddEventListenerOptions,
+        ) {
+            const group = input.get(type) ?? new Set<Listener>()
+
+            input.set(type, group)
+            inputOptions.set(type, options)
+            group.add(listener)
+            options.signal?.addEventListener('abort', () =>
+                group.delete(listener),
+            )
+        },
     }
 
     class TestResizeObserver {
@@ -112,6 +143,14 @@ function viewportBrowser() {
         },
         listenerCount: () =>
             [...media.values()].reduce((sum, group) => sum + group.size, 0),
+        inputCount: () =>
+            [...input.values()].reduce((sum, group) => sum + group.size, 0),
+        inputOptions,
+        dispatch(type: string, event: object) {
+            for (const listener of [...(input.get(type) ?? [])]) {
+                listener(event)
+            }
+        },
         flushFrame() {
             const pending = [...frames.values()]
 
@@ -167,6 +206,7 @@ describe('drawing viewport lifecycle', () => {
         browser.flushFrame()
         expect(browser.canvas).toMatchObject({ width: 440, height: 280 })
         expect(drawGrid).toHaveBeenLastCalledWith(browser.context, {
+            ...INITIAL_CAMERA,
             width: 220.2,
             height: 140.1,
         })
@@ -198,6 +238,83 @@ describe('drawing viewport lifecycle', () => {
         app.unmount()
     })
 
+    it('zooms around the cursor in one redraw and keeps the page from scrolling', () => {
+        const browser = viewportBrowser()
+        const app = mountCanvas(browser.canvas)
+        const preventDefault = vi.fn()
+        const notch = { deltaMode: 0, deltaY: -100, clientX: 70, clientY: 50 }
+        const anchor = { x: 60, y: 30 }
+        const before = { ...INITIAL_CAMERA, width: 220, height: 140 }
+
+        browser.flushFrame()
+        browser.dispatch('wheel', { ...notch, preventDefault })
+        browser.dispatch('wheel', {
+            ...notch,
+            deltaMode: 1,
+            deltaY: -6.25,
+            preventDefault,
+        })
+        browser.dispatch('wheel', { ...notch, deltaY: 0, preventDefault })
+        expect(browser.inputOptions.get('wheel')?.passive).toBe(false)
+        expect(preventDefault).toHaveBeenCalledTimes(3)
+        expect(browser.frames.size).toBe(1)
+        browser.flushFrame()
+
+        const zoomed = lastView()
+        const fixed = screenToWorld(before, anchor)
+
+        expect(drawGrid).toHaveBeenCalledTimes(2)
+        expect(zoomed.scale).toBeCloseTo(1.44, 12)
+        expect(worldToScreen(zoomed, fixed).x).toBeCloseTo(anchor.x, 9)
+        expect(worldToScreen(zoomed, fixed).y).toBeCloseTo(anchor.y, 9)
+        app.unmount()
+    })
+
+    it('pans only while the middle button drags', () => {
+        const browser = viewportBrowser()
+        const app = mountCanvas(browser.canvas)
+        const press = (button: number, [clientX, clientY]: number[]) =>
+            browser.dispatch('pointerdown', {
+                button,
+                pointerId: 1,
+                clientX,
+                clientY,
+            })
+        const move = (buttons: number, [clientX, clientY]: number[]) =>
+            browser.dispatch('pointermove', {
+                buttons,
+                pointerId: 1,
+                clientX,
+                clientY,
+            })
+
+        browser.flushFrame()
+
+        const grabbed = screenToWorld(lastView(), { x: 90, y: 40 })
+
+        press(0, [100, 60])
+        move(1, [130, 40])
+        expect(browser.canvas.setPointerCapture).not.toHaveBeenCalled()
+        expect(browser.frames.size).toBe(0)
+
+        press(1, [100, 60])
+        expect(browser.canvas.setPointerCapture).toHaveBeenCalledWith(1)
+        move(4, [130, 40])
+        move(5, [150, 70])
+        // The middle button is released while the left one stays down.
+        move(1, [170, 90])
+        move(4, [200, 100])
+        browser.flushFrame()
+        expect(worldToScreen(lastView(), grabbed)).toEqual({ x: 140, y: 50 })
+
+        press(1, [0, 0])
+        browser.dispatch('pointerup', { pointerId: 1 })
+        move(4, [50, 50])
+        expect(browser.frames.size).toBe(0)
+        expect(drawGrid).toHaveBeenCalledTimes(2)
+        app.unmount()
+    })
+
     it('releases observers, density listeners and pending frames after each of 20 mounts', () => {
         const browser = viewportBrowser()
 
@@ -206,6 +323,7 @@ describe('drawing viewport lifecycle', () => {
 
             expect(browser.observers.size).toBe(1)
             expect(browser.listenerCount()).toBe(1)
+            expect(browser.inputCount()).toBe(5)
 
             if (cycle % 2 === 0) {
                 browser.flushFrame()
@@ -222,6 +340,7 @@ describe('drawing viewport lifecycle', () => {
             oldFrame!(0)
             expect(browser.observers.size).toBe(0)
             expect(browser.listenerCount()).toBe(0)
+            expect(browser.inputCount()).toBe(0)
             expect(browser.frames.size).toBe(0)
             browser.flushFrame()
         }
