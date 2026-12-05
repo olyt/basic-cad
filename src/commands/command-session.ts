@@ -6,6 +6,7 @@ import {
 } from '../document/history'
 import { allocateId, type IdState } from '../document/id'
 import { type Entity } from '../document/schema'
+import { type Vector2 } from '../geometry/vector'
 import {
     type Command,
     type CommandInput,
@@ -22,10 +23,12 @@ export interface ActiveCommand {
     readonly step: CommandStep
 }
 
-/** The drawing's history, the ID allocation state, the one running command if any, and the latest message for the user. */
+/** The drawing's history, the ID allocation state, the last accepted point and started command, the one running command if any, and the latest message for the user. */
 export interface CommandSession {
     readonly history: DocumentHistory
     readonly ids: IdState
+    readonly lastPoint?: Vector2
+    readonly lastCommand?: Command
     readonly active?: ActiveCommand
     readonly message?: string
 }
@@ -62,9 +65,10 @@ function finishCommand(
     changes: DocumentChanges | undefined,
 ): CommandSession {
     const { history, ids } = session
+    const ended = { ...session, active: undefined, message: undefined }
 
     if (changes === undefined) {
-        return { history, ids }
+        return ended
     }
 
     const { id, revision } = history.document
@@ -73,6 +77,7 @@ function finishCommand(
         const created = identify(changes.entities?.creates ?? [], ids)
 
         return {
+            ...ended,
             history: commitHistory(history, {
                 ...changes,
                 entities: { ...changes.entities, creates: created.entities },
@@ -89,7 +94,7 @@ function finishCommand(
             throw error
         }
 
-        return { history, ids, message: error.message }
+        return { ...ended, message: error.message }
     }
 }
 
@@ -106,7 +111,7 @@ export function startCommand(
     const ended = escapeCommand(session)
     const step = command.start({ document: ended.history.document })
 
-    return { ...ended, active: { command, step } }
+    return { ...ended, lastCommand: command, active: { command, step } }
 }
 
 /** Passes a point or Enter to the running command's step. */
@@ -114,7 +119,7 @@ export function sendInput(
     session: CommandSession,
     input: CommandInput,
 ): CommandSession {
-    const { history, ids, active } = session
+    const { active } = session
 
     if (active === undefined) {
         return session
@@ -123,14 +128,17 @@ export function sendInput(
     const outcome = active.step.accept(input)
 
     if (outcome.kind === 'rejected') {
-        return { history, ids, active, message: outcome.message }
+        return { ...session, message: outcome.message }
     }
+
+    const lastPoint = input.kind === 'point' ? input.point : session.lastPoint
+    const accepted = { ...session, lastPoint, message: undefined }
 
     if (outcome.kind === 'next') {
-        return { history, ids, active: { ...active, step: outcome.step } }
+        return { ...accepted, active: { ...active, step: outcome.step } }
     }
 
-    return finishCommand(session, outcome.changes)
+    return finishCommand(accepted, outcome.changes)
 }
 
 /** Whether Undo has a step to take back; it waits while a command runs. */
@@ -145,16 +153,28 @@ export function canRedo({ active, history }: CommandSession): boolean {
 
 /** Takes back the last undo step, if Undo is available. */
 export function undoSession(session: CommandSession): CommandSession {
-    const { history, ids } = session
+    if (!canUndo(session)) {
+        return session
+    }
 
-    return canUndo(session) ? { history: undoHistory(history), ids } : session
+    return {
+        ...session,
+        history: undoHistory(session.history),
+        message: undefined,
+    }
 }
 
 /** Brings back the last undone step, if Redo is available. */
 export function redoSession(session: CommandSession): CommandSession {
-    const { history, ids } = session
+    if (!canRedo(session)) {
+        return session
+    }
 
-    return canRedo(session) ? { history: redoHistory(history), ids } : session
+    return {
+        ...session,
+        history: redoHistory(session.history),
+        message: undefined,
+    }
 }
 
 /** The running step's prompt, or the idle prompt. */

@@ -10,7 +10,7 @@ import {
     undoSession,
 } from './commands/command-session'
 import { type Vector2 } from './geometry/vector'
-import { useCommandKeys } from './ui/command-keys'
+import CommandLine from './ui/CommandLine.vue'
 import CommandToolbar from './ui/CommandToolbar.vue'
 import DrawingViewport from './ui/DrawingViewport.vue'
 import { createEditorSession, sessionScene } from './ui/editor-session'
@@ -39,8 +39,6 @@ function undo(): void {
 function redo(): void {
     session.value = redoSession(session.value)
 }
-
-useCommandKeys(session)
 </script>
 
 <template>
@@ -56,5 +54,6 @@ useCommandKeys(session)
         @redo="redo"
     />
     <DrawingViewport :scene="scene" @cursor="cursor = $event" @pick="pick" />
+    <CommandLine :session="session" @change="session = $event" />
     <StatusBar :cursor="cursor" />
 </template>

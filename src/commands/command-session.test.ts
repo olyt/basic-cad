@@ -247,6 +247,24 @@ describe('command session', () => {
         expect(redrawn.history.undoStack).toHaveLength(2)
     })
 
+    it('remembers the last accepted point and the last started command', () => {
+        const started = startCommand(session(), segments)
+        const picked = send(started, [point(1, 2), point(3, 4)])
+        const rejected = sendInput(picked, point(3, 4))
+        const done = sendInput(rejected, enter)
+        const switched = startCommand(done, marker)
+
+        expect(started.lastPoint).toBeUndefined()
+        expect(started.lastCommand).toBe(segments)
+        expect(picked.lastPoint).toEqual({ x: 3, y: 4 })
+        expect(rejected.lastPoint).toEqual({ x: 3, y: 4 })
+        expect(done.lastPoint).toEqual({ x: 3, y: 4 })
+        expect(done.lastCommand).toBe(segments)
+        expect(undoSession(done).lastPoint).toEqual({ x: 3, y: 4 })
+        expect(switched.lastCommand).toBe(marker)
+        expect(switched.lastPoint).toEqual({ x: 3, y: 4 })
+    })
+
     it('gives new entities the next IDs and never reuses them', () => {
         const draw = (from: CommandSession) =>
             send(startCommand(from, segments), [

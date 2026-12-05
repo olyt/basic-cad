@@ -1,24 +1,47 @@
-import { onBeforeUnmount, onMounted, type ShallowRef } from 'vue'
+import { onBeforeUnmount, onMounted, type Ref, type ShallowRef } from 'vue'
 import {
     escapeCommand,
     redoSession,
-    sendInput,
     undoSession,
     type CommandSession,
 } from '../commands/command-session'
+import { submitTypedInput } from '../commands/typed-input'
+import { COMMANDS } from './tools'
 
-/** The parts of a keyboard event that pick an action. */
-export type KeyPress = Pick<
+/** Where a key press lands: the command line, a button, another field, or the rest of the page. */
+export type KeyFocus = 'command-line' | 'button' | 'field' | 'page'
+
+/** The parts of a keyboard event that pick an action, and where focus is. */
+export interface KeyPress extends Pick<
     KeyboardEvent,
     'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'
->
+> {
+    readonly focus: KeyFocus
+}
+
+/** The session and the command line's text. */
+export interface CommandLineState {
+    readonly session: CommandSession
+    readonly text: string
+}
+
+/** What the command line's keys work on: the session, the text, the input, and where new sessions go. */
+export interface CommandKeysOptions {
+    readonly session: () => CommandSession
+    readonly text: Ref<string>
+    readonly input: Readonly<ShallowRef<HTMLInputElement | null>>
+    readonly onChange: (session: CommandSession) => void
+}
+
+type KeyHandler = (
+    state: CommandLineState,
+    press: KeyPress,
+) => CommandLineState | undefined
 
 type SessionAction = (session: CommandSession) => CommandSession
 
-const COMMAND_KEYS = new Map<string, SessionAction>([
-    ['Enter', (session) => sendInput(session, { kind: 'enter' })],
-    ['Escape', escapeCommand],
-])
+const SUBMIT_KEYS = new Set(['Enter', ' '])
+const FIELDS = 'input, select, textarea, [contenteditable]'
 
 /** Whether the press is the Z key: by its letter, or by its position on layouts without Latin letters, such as Cyrillic. */
 function isZKey({ key, code }: KeyPress): boolean {
@@ -42,28 +65,145 @@ function historyAction(press: KeyPress): SessionAction | undefined {
     return press.shiftKey ? redoSession : undoSession
 }
 
-/** The session after a key press: Enter and Escape go to a running command, Undo and Redo work when none runs. Undefined if nothing takes the key. */
-export function pressCommandKey(
-    session: CommandSession,
+/** Enter and Space submit the text: they answer a running command from anywhere, and start or repeat one unless a button has focus. */
+function submitKey(
+    state: CommandLineState,
     press: KeyPress,
-): CommandSession | undefined {
-    const running = session.active !== undefined
-    const action = running ? COMMAND_KEYS.get(press.key) : historyAction(press)
+): CommandLineState | undefined {
+    if (!SUBMIT_KEYS.has(press.key)) {
+        return undefined
+    }
 
-    return action?.(session)
+    const idleOnButton =
+        state.session.active === undefined && press.focus === 'button'
+
+    if (idleOnButton) {
+        return undefined
+    }
+
+    const typed = { text: state.text, registry: COMMANDS }
+
+    return { session: submitTypedInput(state.session, typed), text: '' }
 }
 
-/** While the component is mounted, the window's key presses reach the session before the focused control. */
-export function useCommandKeys(session: ShallowRef<CommandSession>): void {
-    const onKeydown = (event: KeyboardEvent) => {
-        const next = pressCommandKey(session.value, event)
+/** Escape ends the running command and clears the text and message. */
+function escapeKey(
+    state: CommandLineState,
+    press: KeyPress,
+): CommandLineState | undefined {
+    if (press.key !== 'Escape') {
+        return undefined
+    }
 
-        if (next === undefined) {
+    return { session: escapeCommand(state.session), text: '' }
+}
+
+/** Ctrl/Cmd+Z undoes and with Shift redoes, unless the command line has text to edit or there is nothing to move. */
+function historyKey(
+    state: CommandLineState,
+    press: KeyPress,
+): CommandLineState | undefined {
+    const action = historyAction(press)
+
+    if (action === undefined) {
+        return undefined
+    }
+
+    if (state.text !== '') {
+        return undefined
+    }
+
+    const session = action(state.session)
+
+    return session === state.session ? undefined : { ...state, session }
+}
+
+const KEY_HANDLERS: readonly KeyHandler[] = [submitKey, escapeKey, historyKey]
+
+/** The command line after a key press, or undefined to leave the key to the page. Other fields keep all their keys. */
+export function pressCommandKey(
+    state: CommandLineState,
+    press: KeyPress,
+): CommandLineState | undefined {
+    if (press.focus === 'field') {
+        return undefined
+    }
+
+    for (const handle of KEY_HANDLERS) {
+        const next = handle(state, press)
+
+        if (next !== undefined) {
+            return next
+        }
+    }
+
+    return undefined
+}
+
+/** Whether a press types a character, so that it belongs in the command line when focus is on a button or the page. */
+export function movesToCommandLine(press: KeyPress): boolean {
+    const plain = !press.ctrlKey && !press.metaKey && !press.altKey
+    const character = press.key.length === 1 && press.key !== ' '
+    const outside = press.focus === 'button' || press.focus === 'page'
+
+    return plain && character && outside
+}
+
+/** Where a key event lands. */
+function keyFocus(
+    target: EventTarget | null,
+    commandLine: HTMLInputElement | null,
+): KeyFocus {
+    if (target === commandLine) {
+        return 'command-line'
+    }
+
+    if (!(target instanceof Element)) {
+        return 'page'
+    }
+
+    if (target.closest('button') !== null) {
+        return 'button'
+    }
+
+    return target.closest(FIELDS) === null ? 'page' : 'field'
+}
+
+/** The key press an event makes. */
+function keyPress(event: KeyboardEvent, focus: KeyFocus): KeyPress {
+    const { key, code, ctrlKey, metaKey, altKey, shiftKey } = event
+
+    return { key, code, ctrlKey, metaKey, altKey, shiftKey, focus }
+}
+
+/** While the component is mounted, the window's key presses reach the command line before the focused control, and typing moves to it. */
+export function useCommandKeys(options: CommandKeysOptions): void {
+    const { session, text, input, onChange } = options
+
+    const onKeydown = (event: KeyboardEvent) => {
+        // Enter also confirms text composed with an input method.
+        if (event.isComposing) {
             return
         }
 
-        event.preventDefault()
-        session.value = next
+        const press = keyPress(event, keyFocus(event.target, input.value))
+        const next = pressCommandKey(
+            { session: session(), text: text.value },
+            press,
+        )
+
+        if (next !== undefined) {
+            event.preventDefault()
+            text.value = next.text
+            onChange(next.session)
+
+            return
+        }
+
+        // Focusing now lets the browser deliver the typed character to the input.
+        if (movesToCommandLine(press)) {
+            input.value?.focus()
+        }
     }
 
     onMounted(() => window.addEventListener('keydown', onKeydown))

@@ -1,4 +1,4 @@
-import { createRenderer, defineComponent, shallowRef } from 'vue'
+import { createRenderer, defineComponent, ref, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type CommandInput } from '../commands/command'
 import {
@@ -7,13 +7,34 @@ import {
     type CommandSession,
 } from '../commands/command-session'
 import { lineCommand } from '../commands/line-command'
-import { pressCommandKey, useCommandKeys, type KeyPress } from './command-keys'
+import {
+    movesToCommandLine,
+    pressCommandKey,
+    useCommandKeys,
+    type CommandLineState,
+    type KeyPress,
+} from './command-keys'
 import { createEditorSession } from './editor-session'
 
-type KeyListener = (event: KeyPress & { preventDefault(): void }) => void
+interface PressOptions extends Partial<Omit<KeyPress, 'key' | 'focus'>> {
+    readonly target?: object
+    readonly isComposing?: boolean
+}
 
-/** A key press with no modifiers unless given; the code defaults to the QWERTY key for a letter. */
-function keyPress(key: string, modifiers: Partial<KeyPress> = {}): KeyPress {
+interface TestKeyEvent extends KeyPress {
+    readonly target: object
+    readonly isComposing: boolean
+    preventDefault(): void
+}
+
+type KeyListener = (event: TestKeyEvent) => void
+
+const ctrl = { ctrlKey: true }
+const cmd = { metaKey: true }
+const FIELD = 'input, select, textarea, [contenteditable]'
+
+/** A key press on the page with no modifiers unless given; the code defaults to the QWERTY key for a letter. */
+function keyPress(key: string, extras: Partial<KeyPress> = {}): KeyPress {
     return {
         key,
         code: /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : key,
@@ -21,12 +42,10 @@ function keyPress(key: string, modifiers: Partial<KeyPress> = {}): KeyPress {
         metaKey: false,
         altKey: false,
         shiftKey: false,
-        ...modifiers,
+        focus: 'page',
+        ...extras,
     }
 }
-
-const ctrl = { ctrlKey: true }
-const cmd = { metaKey: true }
 
 /** Point input at (x, y). */
 function point(x: number, y: number): CommandInput {
@@ -41,11 +60,217 @@ function drawing(points: readonly CommandInput[]): CommandSession {
     )
 }
 
-/** Mounts a component that uses the command keys, with a fake window. */
-function mountKeys(session: CommandSession) {
+/** The session with the given command-line text. */
+function withText(session: CommandSession, text = ''): CommandLineState {
+    return { session, text }
+}
+
+/** A drawing with one committed line, LINE as the last command, and no command running. */
+function committedLine(): CommandSession {
+    return pressCommandKey(
+        withText(drawing([point(0, 0), point(5, 0)])),
+        keyPress('Enter'),
+    )!.session
+}
+
+/** The number of lines in the drawing after a press, or undefined if the press is left to the page. */
+function linesAfter(state: CommandLineState, press: KeyPress) {
+    return pressCommandKey(state, press)?.session.history.document.entities
+        .length
+}
+
+describe('command line keys', () => {
+    it('ends a running command with Enter or Space from anywhere, keeping its segments', () => {
+        const drawn = drawing([point(0, 0), point(5, 0), point(5, 5)])
+
+        for (const key of ['Enter', ' ']) {
+            for (const focus of ['command-line', 'button', 'page'] as const) {
+                const ended = pressCommandKey(
+                    withText(drawn),
+                    keyPress(key, { focus }),
+                )
+
+                expect(ended?.session.active).toBeUndefined()
+                expect(ended?.session.history.document.entities).toHaveLength(2)
+                expect(ended?.session.history.undoStack).toHaveLength(1)
+            }
+        }
+    })
+
+    it('submits the typed text with Enter or Space and clears it', () => {
+        const started = pressCommandKey(
+            withText(createEditorSession('keys'), 'l'),
+            keyPress(' ', { focus: 'command-line' }),
+        )!
+        const picked = pressCommandKey(
+            withText(started.session, '0,0'),
+            keyPress('Enter', { focus: 'command-line' }),
+        )!
+
+        expect(started.text).toBe('')
+        expect(started.session.active?.command).toBe(lineCommand)
+        expect(picked.text).toBe('')
+        expect(picked.session.lastPoint).toEqual({ x: 0, y: 0 })
+    })
+
+    it('repeats the last command on Enter, unless a button has focus with no command running', () => {
+        const committed = withText(committedLine())
+
+        expect(
+            pressCommandKey(committed, keyPress('Enter'))?.session.active
+                ?.command,
+        ).toBe(lineCommand)
+        expect(
+            pressCommandKey(committed, keyPress('Enter', { focus: 'button' })),
+        ).toBeUndefined()
+        expect(
+            pressCommandKey(committed, keyPress(' ', { focus: 'button' })),
+        ).toBeUndefined()
+    })
+
+    it('ends the command with Escape and clears the text and message', () => {
+        const running = { ...drawing([point(0, 0)]), message: 'Earlier.' }
+        const escaped = pressCommandKey(
+            withText(running, '5,'),
+            keyPress('Escape', { focus: 'button' }),
+        )
+
+        expect(escaped?.text).toBe('')
+        expect(escaped?.session.active).toBeUndefined()
+        expect(escaped?.session.message).toBeUndefined()
+    })
+
+    it('undoes with Ctrl or Cmd+Z and redoes with Shift as well', () => {
+        const committed = withText(committedLine())
+        const undone = withText(
+            pressCommandKey(committed, keyPress('z', ctrl))!.session,
+        )
+
+        expect(linesAfter(committed, keyPress('z', ctrl))).toBe(0)
+        expect(linesAfter(committed, keyPress('z', cmd))).toBe(0)
+        expect(
+            linesAfter(committed, keyPress('z', { ...ctrl, focus: 'button' })),
+        ).toBe(0)
+        expect(
+            linesAfter(undone, keyPress('Z', { ...ctrl, shiftKey: true })),
+        ).toBe(1)
+        expect(
+            linesAfter(undone, keyPress('z', { ...cmd, shiftKey: true })),
+        ).toBe(1)
+    })
+
+    it('finds Z by position on Cyrillic layouts and by letter on others', () => {
+        const committed = withText(committedLine())
+
+        expect(
+            linesAfter(committed, keyPress('я', { ...ctrl, code: 'KeyZ' })),
+        ).toBe(0)
+        expect(
+            linesAfter(committed, keyPress('z', { ...ctrl, code: 'KeyW' })),
+        ).toBe(0)
+        expect(
+            linesAfter(committed, keyPress('w', { ...ctrl, code: 'KeyZ' })),
+        ).toBeUndefined()
+        expect(
+            linesAfter(committed, keyPress('ц', { ...ctrl, code: 'KeyW' })),
+        ).toBeUndefined()
+    })
+
+    it('leaves Z to the page without Ctrl or Cmd, with Alt, with nothing to undo, or while a command runs', () => {
+        const committed = withText(committedLine())
+        const running = withText(drawing([point(0, 0), point(5, 0)]))
+        const fresh = withText(createEditorSession('keys'))
+
+        expect(pressCommandKey(committed, keyPress('z'))).toBeUndefined()
+        expect(
+            pressCommandKey(
+                committed,
+                keyPress('z', { ...ctrl, altKey: true }),
+            ),
+        ).toBeUndefined()
+        expect(pressCommandKey(committed, keyPress('y', ctrl))).toBeUndefined()
+        expect(pressCommandKey(fresh, keyPress('z', ctrl))).toBeUndefined()
+        expect(pressCommandKey(running, keyPress('z', ctrl))).toBeUndefined()
+    })
+
+    it('leaves Ctrl or Cmd+Z to the command line while it has text to edit', () => {
+        const typing = withText(committedLine(), '1,')
+
+        expect(
+            pressCommandKey(
+                typing,
+                keyPress('z', { ...ctrl, focus: 'command-line' }),
+            ),
+        ).toBeUndefined()
+        expect(
+            pressCommandKey(
+                typing,
+                keyPress('z', {
+                    ...cmd,
+                    shiftKey: true,
+                    focus: 'command-line',
+                }),
+            ),
+        ).toBeUndefined()
+    })
+
+    it('leaves every key to another field that has focus', () => {
+        const running = withText(drawing([point(0, 0), point(5, 0)]))
+
+        for (const key of ['Enter', ' ', 'Escape']) {
+            expect(
+                pressCommandKey(running, keyPress(key, { focus: 'field' })),
+            ).toBeUndefined()
+        }
+
+        expect(
+            pressCommandKey(
+                withText(committedLine()),
+                keyPress('z', { ...ctrl, focus: 'field' }),
+            ),
+        ).toBeUndefined()
+    })
+
+    it('moves typed characters to the command line from a button or the page only', () => {
+        expect(movesToCommandLine(keyPress('l'))).toBe(true)
+        expect(movesToCommandLine(keyPress('L', { shiftKey: true }))).toBe(true)
+        expect(movesToCommandLine(keyPress('@', { focus: 'button' }))).toBe(
+            true,
+        )
+        expect(movesToCommandLine(keyPress('л'))).toBe(true)
+        expect(
+            movesToCommandLine(keyPress('l', { focus: 'command-line' })),
+        ).toBe(false)
+        expect(movesToCommandLine(keyPress('l', { focus: 'field' }))).toBe(
+            false,
+        )
+        expect(movesToCommandLine(keyPress(' '))).toBe(false)
+        expect(movesToCommandLine(keyPress('Tab'))).toBe(false)
+        expect(movesToCommandLine(keyPress('l', ctrl))).toBe(false)
+        expect(movesToCommandLine(keyPress('l', cmd))).toBe(false)
+        expect(movesToCommandLine(keyPress('l', { altKey: true }))).toBe(false)
+    })
+})
+
+/** Stands in for a DOM element; it matches only the given selectors. */
+class TestElement {
+    constructor(private readonly selectors: readonly string[] = []) {}
+
+    /** This element if it matches the selector, otherwise null. */
+    closest(selector: string) {
+        return this.selectors.includes(selector) ? this : null
+    }
+}
+
+/** Mounts a component that uses the command line keys, with a fake window and input. */
+function mountKeys(session: CommandSession, initialText = '') {
     const listeners = new Set<KeyListener>()
     const state = shallowRef(session)
+    const text = ref(initialText)
+    const commandLine = { focus: vi.fn() }
+    const input = shallowRef(commandLine as unknown as HTMLInputElement)
 
+    vi.stubGlobal('Element', TestElement)
     vi.stubGlobal('window', {
         addEventListener: (_type: string, listener: KeyListener) =>
             listeners.add(listener),
@@ -67,7 +292,12 @@ function mountKeys(session: CommandSession) {
     })
     const app = renderer.createApp(
         defineComponent(() => {
-            useCommandKeys(state)
+            useCommandKeys({
+                session: () => state.value,
+                text,
+                input,
+                onChange: (next) => (state.value = next),
+            })
 
             return () => null
         }),
@@ -76,127 +306,73 @@ function mountKeys(session: CommandSession) {
     app.mount({})
 
     /** Presses a key and tells whether the page's default action was stopped. */
-    const press = (key: string, modifiers: Partial<KeyPress> = {}) => {
+    const press = (key: string, options: PressOptions = {}) => {
+        const { target = new TestElement(), isComposing = false } = options
         const preventDefault = vi.fn()
+        const event = {
+            ...keyPress(key, options),
+            target,
+            isComposing,
+            preventDefault,
+        }
 
         for (const listener of listeners) {
-            listener({ ...keyPress(key, modifiers), preventDefault })
+            listener(event)
         }
 
         return preventDefault.mock.calls.length > 0
     }
 
-    return { app, state, listeners, press }
+    return { app, state, text, commandLine, listeners, press }
 }
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('command keys', () => {
-    it('gives Enter and Escape to the running command, keeping its segments', () => {
-        const drawn = drawing([point(0, 0), point(5, 0), point(5, 5)])
+describe('command line keys in the window', () => {
+    it('submits the text typed in the command line, clears it, and stops the key', () => {
+        const { app, state, text, commandLine, press } = mountKeys(
+            createEditorSession('keys'),
+            'L',
+        )
 
-        for (const key of ['Enter', 'Escape']) {
-            const ended = pressCommandKey(drawn, keyPress(key))
-
-            expect(ended?.active).toBeUndefined()
-            expect(ended?.history.document.entities).toHaveLength(2)
-            expect(ended?.history.undoStack).toHaveLength(1)
-        }
+        expect(press('Enter', { target: commandLine })).toBe(true)
+        expect(state.value.active?.command).toBe(lineCommand)
+        expect(text.value).toBe('')
+        app.unmount()
     })
 
-    it('leaves other keys, and every key with no command running, to the page', () => {
-        const drawn = drawing([point(0, 0), point(5, 0)])
-        const idle = createEditorSession('keys')
-
-        expect(pressCommandKey(drawn, keyPress('a'))).toBeUndefined()
-        expect(pressCommandKey(drawn, keyPress(' '))).toBeUndefined()
-        expect(pressCommandKey(drawn, keyPress('constructor'))).toBeUndefined()
-        expect(pressCommandKey(idle, keyPress('Enter'))).toBeUndefined()
-        expect(pressCommandKey(idle, keyPress('Escape'))).toBeUndefined()
-    })
-
-    it('undoes with Ctrl or Cmd+Z and redoes with Shift as well', () => {
-        const drawn = pressCommandKey(
+    it('ends a running command with Space on a button instead of pressing the button', () => {
+        const { app, state, press } = mountKeys(
             drawing([point(0, 0), point(5, 0)]),
-            keyPress('Enter'),
-        )!
-        const undone = pressCommandKey(drawn, keyPress('z', ctrl))!
-        const lines = (session: CommandSession | undefined) =>
-            session?.history.document.entities.length
+        )
+        const button = new TestElement(['button'])
 
-        expect(lines(undone)).toBe(0)
-        expect(lines(pressCommandKey(drawn, keyPress('z', cmd)))).toBe(0)
-        expect(
-            lines(
-                pressCommandKey(
-                    undone,
-                    keyPress('Z', { ...ctrl, shiftKey: true }),
-                ),
-            ),
-        ).toBe(1)
-        expect(
-            lines(
-                pressCommandKey(
-                    undone,
-                    keyPress('z', { ...cmd, shiftKey: true }),
-                ),
-            ),
-        ).toBe(1)
+        expect(press(' ', { target: button })).toBe(true)
+        expect(state.value.active).toBeUndefined()
+        expect(press(' ', { target: button })).toBe(false)
+        app.unmount()
     })
 
-    it('finds Z by position on Cyrillic layouts and by letter on others', () => {
-        const drawn = pressCommandKey(
-            drawing([point(0, 0), point(5, 0)]),
-            keyPress('Enter'),
-        )!
-        const undoes = (press: KeyPress) =>
-            pressCommandKey(drawn, press)?.history.undoStack.length === 0
+    it('moves typing on a button or the page to the command line without taking the key', () => {
+        const { app, commandLine, press } = mountKeys(
+            createEditorSession('keys'),
+        )
 
-        expect(undoes(keyPress('я', { ...ctrl, code: 'KeyZ' }))).toBe(true)
-        expect(undoes(keyPress('z', { ...ctrl, code: 'KeyW' }))).toBe(true)
-        expect(undoes(keyPress('w', { ...ctrl, code: 'KeyZ' }))).toBe(false)
-        expect(undoes(keyPress('ц', { ...ctrl, code: 'KeyW' }))).toBe(false)
+        expect(press('l', { target: new TestElement(['button']) })).toBe(false)
+        expect(press('0')).toBe(false)
+        expect(press('l', { target: commandLine })).toBe(false)
+        expect(press('l', { target: new TestElement([FIELD]) })).toBe(false)
+        expect(commandLine.focus).toHaveBeenCalledTimes(2)
+        app.unmount()
     })
 
-    it('ignores Z without Ctrl or Cmd, with Alt, and while a command runs', () => {
-        const committed = pressCommandKey(
-            drawing([point(0, 0), point(5, 0)]),
-            keyPress('Enter'),
-        )!
-        const running = drawing([point(0, 0), point(5, 0)])
-
-        expect(pressCommandKey(committed, keyPress('z'))).toBeUndefined()
-        expect(
-            pressCommandKey(committed, keyPress('z', { shiftKey: true })),
-        ).toBeUndefined()
-        expect(
-            pressCommandKey(
-                committed,
-                keyPress('z', { ...ctrl, altKey: true }),
-            ),
-        ).toBeUndefined()
-        expect(pressCommandKey(committed, keyPress('y', ctrl))).toBeUndefined()
-        expect(pressCommandKey(running, keyPress('z', ctrl))).toBeUndefined()
-        expect(
-            pressCommandKey(running, keyPress('z', { ...cmd, shiftKey: true })),
-        ).toBeUndefined()
-    })
-
-    it('ends the command from the window and stops the key reaching the focused control', () => {
+    it('leaves keys alone while an input method composes text', () => {
         const { app, state, press } = mountKeys(
             drawing([point(0, 0), point(5, 0)]),
         )
 
-        expect(press('a')).toBe(false)
+        expect(press('Enter', { isComposing: true })).toBe(false)
         expect(state.value.active).toBeDefined()
-        expect(press('Enter')).toBe(true)
-        expect(state.value.active).toBeUndefined()
-        expect(state.value.history.document.entities).toHaveLength(1)
-        expect(press('Enter')).toBe(false)
-        expect(press('z', ctrl)).toBe(true)
-        expect(state.value.history.document.entities).toHaveLength(0)
-        expect(press('z', { ...ctrl, shiftKey: true })).toBe(true)
-        expect(state.value.history.document.entities).toHaveLength(1)
         app.unmount()
     })
 
