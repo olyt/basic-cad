@@ -1,9 +1,12 @@
 import { commitHistory, type DocumentHistory } from '../document/history'
+import { allocateId, type IdState } from '../document/id'
+import { type Entity } from '../document/schema'
 import {
     type Command,
     type CommandInput,
     type CommandStep,
     type DocumentChanges,
+    type NewEntity,
 } from './command'
 
 export const IDLE_PROMPT = 'Command:'
@@ -14,36 +17,64 @@ export interface ActiveCommand {
     readonly step: CommandStep
 }
 
-/** The drawing's history, the one running command if any, and the latest message for the user. */
+/** The drawing's history, the ID allocation state, the one running command if any, and the latest message for the user. */
 export interface CommandSession {
     readonly history: DocumentHistory
+    readonly ids: IdState
     readonly active?: ActiveCommand
     readonly message?: string
 }
 
-/** A session over the history with no command running. */
-export function createCommandSession(history: DocumentHistory): CommandSession {
-    return { history }
+/** A session over the history with no command running; new entities get IDs from `ids`. */
+export function createCommandSession(
+    history: DocumentHistory,
+    ids: IdState,
+): CommandSession {
+    return { history, ids }
+}
+
+/** Gives each new entity the next ID, returning the entities and the allocation state after them. */
+function identify(
+    creates: readonly NewEntity[],
+    ids: IdState,
+): { entities: Entity[]; ids: IdState } {
+    const entities: Entity[] = []
+    let state = ids
+
+    for (const entity of creates) {
+        const { id, nextState } = allocateId('entity', state)
+
+        entities.push({ ...entity, id })
+        state = nextState
+    }
+
+    return { entities, ids: state }
 }
 
 /** Commits a command's changes as one undo step and leaves no command running. */
 function finishCommand(
-    history: DocumentHistory,
+    session: CommandSession,
     changes: DocumentChanges | undefined,
 ): CommandSession {
+    const { history, ids } = session
+
     if (changes === undefined) {
-        return { history }
+        return { history, ids }
     }
 
     const { id, revision } = history.document
 
     try {
+        const created = identify(changes.entities?.creates ?? [], ids)
+
         return {
             history: commitHistory(history, {
                 ...changes,
+                entities: { ...changes.entities, creates: created.entities },
                 documentId: id,
                 baseRevision: revision,
             }),
+            ids: created.ids,
         }
     } catch (error) {
         // Document rules refuse changes with a RangeError; anything else is a bug.
@@ -53,13 +84,13 @@ function finishCommand(
             throw error
         }
 
-        return { history, message: error.message }
+        return { history, ids, message: error.message }
     }
 }
 
 /** Ends the running command, committing only what its step keeps on Escape. */
 export function escapeCommand(session: CommandSession): CommandSession {
-    return finishCommand(session.history, session.active?.step.kept)
+    return finishCommand(session, session.active?.step.kept)
 }
 
 /** Starts a command, first ending the running one as Escape does. */
@@ -78,7 +109,7 @@ export function sendInput(
     session: CommandSession,
     input: CommandInput,
 ): CommandSession {
-    const { history, active } = session
+    const { history, ids, active } = session
 
     if (active === undefined) {
         return session
@@ -87,14 +118,14 @@ export function sendInput(
     const outcome = active.step.accept(input)
 
     if (outcome.kind === 'rejected') {
-        return { history, active, message: outcome.message }
+        return { history, ids, active, message: outcome.message }
     }
 
     if (outcome.kind === 'next') {
-        return { history, active: { ...active, step: outcome.step } }
+        return { history, ids, active: { ...active, step: outcome.step } }
     }
 
-    return finishCommand(history, outcome.changes)
+    return finishCommand(session, outcome.changes)
 }
 
 /** The running step's prompt, or the idle prompt. */

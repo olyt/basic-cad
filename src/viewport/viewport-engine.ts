@@ -1,5 +1,7 @@
+import { type Curve } from '../geometry/curve'
 import { subtract, type Vector2 } from '../geometry/vector'
 import { drawCrosshair } from './crosshair'
+import { drawCurves } from './curves'
 import { drawGrid } from './grid'
 import {
     INITIAL_CAMERA,
@@ -8,17 +10,42 @@ import {
     zoomAt,
     type Camera,
     type View,
+    type ViewportSize,
 } from './view-transform'
 
+const LEFT_BUTTON = 0
 const MIDDLE_BUTTON = 1
 const MIDDLE_BUTTON_MASK = 4
 const WHEEL_LINE_PIXELS = 16
 const WHEEL_NOTCH = { pixels: 100, zoom: 1.2 }
+const DRAWING_COLOR = '#f2f6fa'
+const PREVIEW_COLOR = '#7fb4e6'
 
 /** The drawing canvas, and the overlay canvas stacked on it for the crosshair. */
 export interface ViewportLayers {
     readonly drawing: HTMLCanvasElement
     readonly overlay: HTMLCanvasElement
+}
+
+/** What the viewport draws: the drawing's curves, and the preview that follows the pointer's world position. */
+export interface Scene {
+    readonly curves: readonly Curve[]
+    readonly preview: (pointer: Vector2) => readonly Curve[]
+}
+
+/** Callbacks with world points: the one under the pointer, and the one picked by a left click. */
+export interface ViewportHandlers {
+    readonly onCursor: (point: Vector2) => void
+    readonly onPick: (point: Vector2) => void
+}
+
+const EMPTY_SCENE: Scene = { curves: [], preview: () => [] }
+
+/** What a layer was drawn from. */
+interface Frame {
+    readonly camera: Camera
+    readonly scene: Scene
+    readonly pointer?: Vector2
 }
 
 interface Pan {
@@ -30,6 +57,21 @@ interface LayerSize {
     readonly width: number
     readonly height: number
     readonly bitmap: { readonly width: number; readonly height: number }
+}
+
+/** The view of a camera on a viewport of this size. */
+function viewThrough(camera: Camera, { width, height }: ViewportSize): View {
+    return { ...camera, width, height }
+}
+
+/** Whether a layer drawn from `drawn` shows the camera and scene of `frame`. */
+function showsDrawing(drawn: Frame | undefined, frame: Frame): boolean {
+    return drawn?.camera === frame.camera && drawn.scene === frame.scene
+}
+
+/** Whether the overlay drawn from `drawn` also shows the pointer of `frame`. */
+function showsOverlay(drawn: Frame | undefined, frame: Frame): boolean {
+    return showsDrawing(drawn, frame) && drawn?.pointer === frame.pointer
 }
 
 /** The pointer's position in page CSS pixels. */
@@ -86,27 +128,28 @@ function clearedLayer(
 export class ViewportEngine {
     private readonly canvas: HTMLCanvasElement
     private readonly overlay: HTMLCanvasElement
-    private readonly onCursor: (point: Vector2) => void
+    private readonly handlers: ViewportHandlers
     private readonly observer: ResizeObserver
     private readonly input = new AbortController()
     private resolution: MediaQueryList
     private frame: number | undefined
     private lastSize?: { width: number; height: number }
     private camera: Camera = INITIAL_CAMERA
-    private drawnCamera?: Camera
+    private scene = EMPTY_SCENE
     private pointer?: Vector2
-    private drawnPointer?: Vector2
+    private drawingFrame?: Frame
+    private overlayFrame?: Frame
     private reportedCursor?: Vector2
     private pan?: Pan
     private disposed = false
 
-    constructor(layers: ViewportLayers, onCursor: (point: Vector2) => void) {
+    constructor(layers: ViewportLayers, handlers: ViewportHandlers) {
         const canvas = layers.drawing
         const { signal } = this.input
 
         this.canvas = canvas
         this.overlay = layers.overlay
-        this.onCursor = onCursor
+        this.handlers = handlers
         this.observer = new ResizeObserver(this.scheduleDraw)
         this.resolution = this.watchResolution()
         this.observer.observe(canvas)
@@ -135,11 +178,7 @@ export class ViewportEngine {
         const bounds = this.canvas.getBoundingClientRect()
         const anchor = canvasPoint(event, bounds)
         const notches = wheelPixels(event, bounds.height) / WHEEL_NOTCH.pixels
-        const view = {
-            ...this.camera,
-            width: bounds.width,
-            height: bounds.height,
-        }
+        const view = viewThrough(this.camera, bounds)
 
         this.moveCamera(
             zoomAt(view, { anchor, factor: WHEEL_NOTCH.zoom ** -notches }),
@@ -147,10 +186,25 @@ export class ViewportEngine {
     }
 
     private readonly onPointerDown = (event: PointerEvent) => {
-        if (event.button !== MIDDLE_BUTTON) {
-            return
+        if (event.button === LEFT_BUTTON) {
+            this.pickPoint(event)
         }
 
+        if (event.button === MIDDLE_BUTTON) {
+            this.startPan(event)
+        }
+    }
+
+    /** Reports the world point under a left click. */
+    private pickPoint(event: PointerEvent): void {
+        const bounds = this.canvas.getBoundingClientRect()
+        const view = viewThrough(this.camera, bounds)
+
+        this.handlers.onPick(screenToWorld(view, canvasPoint(event, bounds)))
+    }
+
+    /** Starts dragging the drawing with the middle button. */
+    private startPan(event: PointerEvent): void {
         this.canvas.setPointerCapture(event.pointerId)
         this.pan = { pointerId: event.pointerId, last: clientPoint(event) }
     }
@@ -193,6 +247,12 @@ export class ViewportEngine {
         if (this.pan?.pointerId === event.pointerId) {
             this.pan = undefined
         }
+    }
+
+    /** Draws a new scene on the next frame. */
+    show(scene: Scene): void {
+        this.scene = scene
+        this.scheduleDraw()
     }
 
     /** Shows the drawing through a new camera on the next frame. */
@@ -246,49 +306,72 @@ export class ViewportEngine {
             this.canvas.height === bitmap.height
         const resized = !(sameLayout && sameBitmap)
         const size = { width, height, bitmap }
+        const frame = {
+            camera: this.camera,
+            scene: this.scene,
+            pointer: this.pointer,
+        }
 
         this.lastSize = { width, height }
 
-        if (resized || this.camera !== this.drawnCamera) {
-            this.drawDrawing(size)
+        if (resized || !showsDrawing(this.drawingFrame, frame)) {
+            this.drawDrawing(size, frame)
         }
 
-        if (resized || this.pointer !== this.drawnPointer) {
-            this.drawOverlay(size)
+        if (resized || !showsOverlay(this.overlayFrame, frame)) {
+            this.drawOverlay(size, frame)
         }
 
-        this.reportCursor({ ...this.camera, width, height })
+        this.reportCursor(viewThrough(this.camera, size))
     }
 
-    /** Redraws the grid and axes through the current camera. */
-    private drawDrawing(size: LayerSize): void {
+    /** Redraws the grid, the axes and the drawing's curves. */
+    private drawDrawing(size: LayerSize, frame: Frame): void {
         const context = clearedLayer(this.canvas, size)
 
-        this.drawnCamera = this.camera
+        this.drawingFrame = frame
 
-        if (context) {
-            drawGrid(context, {
-                ...this.camera,
-                width: size.width,
-                height: size.height,
-            })
+        if (!context) {
+            return
         }
+
+        const view = viewThrough(frame.camera, size)
+
+        drawGrid(context, view)
+        drawCurves(context, {
+            view,
+            curves: frame.scene.curves,
+            color: DRAWING_COLOR,
+        })
     }
 
-    /** Redraws the crosshair, or clears it once the pointer has left. */
-    private drawOverlay(size: LayerSize): void {
+    /** Redraws the preview and the crosshair, or clears them once the pointer has left. */
+    private drawOverlay(size: LayerSize, frame: Frame): void {
         const context = clearedLayer(this.overlay, size)
-        const { pointer } = this
+        const { pointer } = frame
 
-        this.drawnPointer = pointer
+        this.overlayFrame = frame
 
-        if (context && pointer) {
-            drawCrosshair(context, {
-                point: pointer,
-                width: size.width,
-                height: size.height,
-            })
+        if (!context) {
+            return
         }
+
+        if (pointer === undefined) {
+            return
+        }
+
+        const view = viewThrough(frame.camera, size)
+
+        drawCurves(context, {
+            view,
+            curves: frame.scene.preview(screenToWorld(view, pointer)),
+            color: PREVIEW_COLOR,
+        })
+        drawCrosshair(context, {
+            point: pointer,
+            width: size.width,
+            height: size.height,
+        })
     }
 
     /** Tells the UI the exact world point under the pointer whenever it changes. */
@@ -303,7 +386,7 @@ export class ViewportEngine {
 
         if (!same) {
             this.reportedCursor = cursor
-            this.onCursor(cursor)
+            this.handlers.onCursor(cursor)
         }
     }
 

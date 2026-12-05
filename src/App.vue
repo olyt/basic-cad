@@ -1,16 +1,36 @@
 <script setup lang="ts">
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
+import { type Command } from './commands/command'
+import { sendInput, startCommand } from './commands/command-session'
 import { type Vector2 } from './geometry/vector'
+import { useCommandKeys } from './ui/command-keys'
+import CommandToolbar from './ui/CommandToolbar.vue'
 import DrawingViewport from './ui/DrawingViewport.vue'
+import { createEditorSession, sessionScene } from './ui/editor-session'
 import StatusBar from './ui/StatusBar.vue'
 
 const cursor = shallowRef<Vector2>()
+const session = shallowRef(createEditorSession())
+const scene = computed(() => sessionScene(session.value))
+
+/** Starts a command from the toolbar. */
+function start(command: Command): void {
+    session.value = startCommand(session.value, command)
+}
+
+/** Passes a point picked in the viewport to the running command. */
+function pick(point: Vector2): void {
+    session.value = sendInput(session.value, { kind: 'point', point })
+}
+
+useCommandKeys(session)
 </script>
 
 <template>
     <header class="app-header">
         <h1>basic-cad</h1>
     </header>
-    <DrawingViewport @cursor="cursor = $event" />
+    <CommandToolbar :active="session.active?.command" @start="start" />
+    <DrawingViewport :scene="scene" @cursor="cursor = $event" @pick="pick" />
     <StatusBar :cursor="cursor" />
 </template>

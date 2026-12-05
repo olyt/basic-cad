@@ -1,0 +1,112 @@
+import { type EntityProperties } from '../document/schema'
+import { createLine, MAX_COORDINATE, type Line } from '../geometry/curve'
+import { type Vector2 } from '../geometry/vector'
+import {
+    type Command,
+    type CommandOutcome,
+    type CommandStep,
+    type DocumentChanges,
+    type NewEntity,
+} from './command'
+
+const FIRST_PROMPT = 'Specify first point:'
+const NEXT_PROMPT = 'Specify next point:'
+const LIMITS_MESSAGE = `Points must be within ±${MAX_COORDINATE.toExponential()} drawing units.`
+const SAME_POINT_MESSAGE = 'The next point must differ from the last one.'
+
+/** The line properties, the accepted segments and the last point picked. */
+interface LineDrawing {
+    readonly properties: EntityProperties
+    readonly segments: readonly NewEntity[]
+    readonly last?: Vector2
+}
+
+/** Whether both coordinates are inside the drawing limits. */
+function withinLimits({ x, y }: Vector2): boolean {
+    return Math.abs(x) <= MAX_COORDINATE && Math.abs(y) <= MAX_COORDINATE
+}
+
+/** Whether two points are exactly the same. */
+function samePoint(a: Vector2, b: Vector2): boolean {
+    return a.x === b.x && a.y === b.y
+}
+
+/** Refuses a point with a message. */
+function rejected(message: string): CommandOutcome {
+    return { kind: 'rejected', message }
+}
+
+/** Every accepted segment, which Enter and Escape both commit. */
+function acceptedSegments(
+    segments: readonly NewEntity[],
+): DocumentChanges | undefined {
+    return segments.length > 0 ? { entities: { creates: segments } } : undefined
+}
+
+/** The segment from the last point to the pointer. */
+function rubberBand(
+    last: Vector2 | undefined,
+    pointer: Vector2,
+): readonly Line[] {
+    if (last === undefined) {
+        return []
+    }
+
+    if (samePoint(last, pointer)) {
+        return []
+    }
+
+    return [{ type: 'line', start: last, end: pointer }]
+}
+
+/** Accepts a point, adding a segment from the last one when there is one. */
+function addPoint(drawing: LineDrawing, point: Vector2): CommandOutcome {
+    const { last, segments, properties } = drawing
+
+    if (!withinLimits(point)) {
+        return rejected(LIMITS_MESSAGE)
+    }
+
+    if (last === undefined) {
+        return { kind: 'next', step: pointStep({ ...drawing, last: point }) }
+    }
+
+    if (samePoint(last, point)) {
+        return rejected(SAME_POINT_MESSAGE)
+    }
+
+    const segment = { ...properties, geometry: createLine(last, point) }
+
+    return {
+        kind: 'next',
+        step: pointStep({
+            properties,
+            segments: [...segments, segment],
+            last: point,
+        }),
+    }
+}
+
+/** The step that asks for the first or next point. */
+function pointStep(drawing: LineDrawing): CommandStep {
+    const { last } = drawing
+    const kept = acceptedSegments(drawing.segments)
+
+    return {
+        prompt: last === undefined ? FIRST_PROMPT : NEXT_PROMPT,
+        kept,
+        accept: (input) =>
+            input.kind === 'enter'
+                ? { kind: 'done', changes: kept }
+                : addPoint(drawing, input.point),
+        preview: (pointer) => rubberBand(last, pointer),
+    }
+}
+
+/** LINE: each point after the first adds a separate line; Enter or Escape keeps them all as one undo step. */
+export const lineCommand: Command = {
+    name: 'Line',
+    alias: 'L',
+    start: ({ document }) =>
+        pointStep({ properties: document.defaults, segments: [] }),
+}

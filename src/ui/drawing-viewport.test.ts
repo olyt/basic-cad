@@ -1,6 +1,9 @@
-import { createRenderer } from 'vue'
+import { createRenderer, h, nextTick, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createLine, type Curve } from '../geometry/curve'
+import { type Vector2 } from '../geometry/vector'
 import { drawCrosshair } from '../viewport/crosshair'
+import { drawCurves } from '../viewport/curves'
 import { drawGrid } from '../viewport/grid'
 import {
     INITIAL_CAMERA,
@@ -8,10 +11,12 @@ import {
     worldToScreen,
     type View,
 } from '../viewport/view-transform'
+import { type Scene } from '../viewport/viewport-engine'
 import DrawingViewport from './DrawingViewport.vue'
 
 vi.mock('../viewport/grid', () => ({ drawGrid: vi.fn() }))
 vi.mock('../viewport/crosshair', () => ({ drawCrosshair: vi.fn() }))
+vi.mock('../viewport/curves', () => ({ drawCurves: vi.fn() }))
 
 type Listener = (event: object) => void
 
@@ -20,10 +25,16 @@ function lastView(): View {
     return vi.mocked(drawGrid).mock.lastCall![1]
 }
 
+const emptyScene: Scene = { curves: [], preview: () => [] }
+
 /** Mounts the viewport on the fake drawing and overlay canvases, in template order. */
 function mountViewport(
     { canvas, overlay }: { canvas: object; overlay: object },
-    onCursor = vi.fn(),
+    {
+        onCursor = vi.fn(),
+        onPick = vi.fn(),
+        scene = shallowRef(emptyScene),
+    } = {},
 ) {
     const canvases = [canvas, overlay]
     // Vue runs template refs and lifecycle hooks. Only the canvases need a DOM implementation.
@@ -39,7 +50,9 @@ function mountViewport(
         parentNode: () => null,
         nextSibling: () => null,
     })
-    const app = renderer.createApp(DrawingViewport, { onCursor })
+    const app = renderer.createApp(() =>
+        h(DrawingViewport, { scene: scene.value, onCursor, onPick }),
+    )
 
     app.mount({})
 
@@ -336,7 +349,7 @@ describe('drawing viewport lifecycle', () => {
     it('moves the crosshair on the overlay only and reports the exact world point under it', () => {
         const browser = viewportBrowser()
         const onCursor = vi.fn()
-        const app = mountViewport(browser, onCursor)
+        const app = mountViewport(browser, { onCursor })
         const hover = (clientX: number, clientY: number) =>
             browser.dispatch('pointermove', { pointerId: 1, clientX, clientY })
 
@@ -365,6 +378,110 @@ describe('drawing viewport lifecycle', () => {
         expect(drawCrosshair).toHaveBeenCalledTimes(2)
         expect(drawGrid).toHaveBeenCalledTimes(2)
         expect(onCursor).toHaveBeenCalledTimes(1)
+        app.unmount()
+    })
+
+    it('reports the world point under a left click and nothing for other buttons', () => {
+        const browser = viewportBrowser()
+        const onPick = vi.fn()
+        const app = mountViewport(browser, { onPick })
+        const press = (button: number) =>
+            browser.dispatch('pointerdown', {
+                button,
+                pointerId: 1,
+                clientX: 70.5,
+                clientY: 50.25,
+            })
+
+        browser.flushFrame()
+        press(0)
+        press(1)
+        press(2)
+        expect(onPick).toHaveBeenCalledTimes(1)
+        expect(onPick).toHaveBeenLastCalledWith({ x: -49.5, y: 39.75 })
+        app.unmount()
+    })
+
+    it('draws the scene curves under the grid and the preview at the pointer on the overlay', async () => {
+        const browser = viewportBrowser()
+        const committed: Curve[] = [createLine({ x: 0, y: 0 }, { x: 5, y: 5 })]
+        const preview = vi.fn((pointer: Vector2): readonly Curve[] => [
+            createLine({ x: 0, y: 0 }, pointer),
+        ])
+        const scene = shallowRef<Scene>({ curves: committed, preview })
+        const app = mountViewport(browser, { scene })
+
+        browser.flushFrame()
+        expect(drawCurves).toHaveBeenCalledTimes(1)
+        expect(drawCurves).toHaveBeenLastCalledWith(browser.context, {
+            view: lastView(),
+            curves: committed,
+            color: expect.any(String),
+        })
+
+        browser.dispatch('pointermove', {
+            pointerId: 1,
+            clientX: 120,
+            clientY: 60,
+        })
+        browser.flushFrame()
+        expect(drawGrid).toHaveBeenCalledTimes(1)
+        expect(preview).toHaveBeenLastCalledWith({ x: 0, y: 30 })
+        expect(drawCurves).toHaveBeenLastCalledWith(browser.overlayContext, {
+            view: lastView(),
+            curves: [createLine({ x: 0, y: 0 }, { x: 0, y: 30 })],
+            color: expect.any(String),
+        })
+
+        const next: Curve[] = [
+            ...committed,
+            createLine({ x: 5, y: 5 }, { x: 9, y: 1 }),
+        ]
+
+        scene.value = { curves: next, preview: () => [] }
+        await nextTick()
+        browser.flushFrame()
+        expect(drawGrid).toHaveBeenCalledTimes(2)
+        expect(drawCurves).toHaveBeenCalledWith(browser.context, {
+            view: lastView(),
+            curves: next,
+            color: expect.any(String),
+        })
+        expect(drawCurves).toHaveBeenLastCalledWith(browser.overlayContext, {
+            view: lastView(),
+            curves: [],
+            color: expect.any(String),
+        })
+        expect(drawCrosshair).toHaveBeenCalledTimes(2)
+        app.unmount()
+    })
+
+    it('moves the preview with the drawing when the view zooms', () => {
+        const browser = viewportBrowser()
+        const preview = vi.fn((): readonly Curve[] => [])
+        const app = mountViewport(browser, {
+            scene: shallowRef<Scene>({ curves: [], preview }),
+        })
+
+        browser.flushFrame()
+        browser.dispatch('pointermove', {
+            pointerId: 1,
+            clientX: 120,
+            clientY: 60,
+        })
+        browser.flushFrame()
+        browser.dispatch('wheel', {
+            deltaMode: 0,
+            deltaY: -100,
+            clientX: 70,
+            clientY: 50,
+            preventDefault: vi.fn(),
+        })
+        browser.flushFrame()
+        expect(preview).toHaveBeenCalledTimes(2)
+        expect(preview).toHaveBeenLastCalledWith(
+            screenToWorld(lastView(), { x: 110, y: 40 }),
+        )
         app.unmount()
     })
 

@@ -1,5 +1,6 @@
-import { type ChangeSet } from '../document/change-set'
-import { type DrawingDocument } from '../document/schema'
+import { type ChangeSet, type RecordChanges } from '../document/change-set'
+import { type DrawingDocument, type Entity } from '../document/schema'
+import { type Curve } from '../geometry/curve'
 import { type Vector2 } from '../geometry/vector'
 
 export type CommandInputKind = 'point' | 'enter'
@@ -16,8 +17,18 @@ export interface PointInput extends InputOf<'point'> {
 
 export type CommandInput = PointInput | InputOf<'enter'>
 
+/** An entity a command creates; the session gives it an ID when it commits. */
+export type NewEntity = Omit<Entity, 'id'>
+
 /** Document edits a command makes; the session targets them at the current document and revision. */
-export type DocumentChanges = Omit<ChangeSet, 'documentId' | 'baseRevision'>
+export interface DocumentChanges extends Omit<
+    ChangeSet,
+    'documentId' | 'baseRevision' | 'entities'
+> {
+    readonly entities?: Omit<RecordChanges<Entity>, 'creates'> & {
+        readonly creates?: readonly NewEntity[]
+    }
+}
 
 interface OutcomeOf<Kind extends CommandOutcomeKind> {
     readonly kind: Kind
@@ -46,6 +57,8 @@ export interface CommandStep {
     /** What Escape commits. Without it, Escape discards the command's work. */
     readonly kept?: DocumentChanges
     accept(input: CommandInput): CommandOutcome
+    /** Temporary curves that follow the pointer, such as the next segment. */
+    preview?(pointer: Vector2): readonly Curve[]
 }
 
 /** What a command sees when it starts. */

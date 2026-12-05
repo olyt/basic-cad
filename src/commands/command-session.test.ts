@@ -6,8 +6,8 @@ import {
     undoHistory,
     type DocumentHistory,
 } from '../document/history'
-import { createIdState, parseId } from '../document/id'
-import { type DrawingDocument, type Entity } from '../document/schema'
+import { createIdState } from '../document/id'
+import { type DrawingDocument } from '../document/schema'
 import { createLine } from '../geometry/curve'
 import { type Vector2 } from '../geometry/vector'
 import {
@@ -15,6 +15,7 @@ import {
     type CommandInput,
     type CommandStep,
     type DocumentChanges,
+    type NewEntity,
 } from './command'
 import {
     commandPrompt,
@@ -26,9 +27,10 @@ import {
     type CommandSession,
 } from './command-session'
 
-const { document } = createEmptyDocument(createIdState('commands', 0), {
-    modelTolerance: { distance: 0.001 },
-})
+const { document, nextIdState } = createEmptyDocument(
+    createIdState('commands', 0),
+    { modelTolerance: { distance: 0.001 } },
+)
 const enter: CommandInput = { kind: 'enter' }
 
 /** Point input at (x, y). */
@@ -39,7 +41,7 @@ function point(x: number, y: number): CommandInput {
 /** Each picked point after the first adds a line from the previous one, like LINE. */
 function pickPoint(
     drawing: DrawingDocument,
-    { lines, last }: { lines: readonly Entity[]; last?: Vector2 },
+    { lines, last }: { lines: readonly NewEntity[]; last?: Vector2 },
 ): CommandStep {
     const created: DocumentChanges | undefined =
         lines.length > 0 ? { entities: { creates: lines } } : undefined
@@ -63,10 +65,8 @@ function pickPoint(
                 return { kind: 'rejected', message: 'Pick a different point.' }
             }
 
-            const sequence = drawing.entities.length + lines.length
-            const line: Entity = {
+            const line: NewEntity = {
                 ...drawing.defaults,
-                id: parseId('entity', `entity:fake:${sequence}`),
                 geometry: createLine(last, input.point),
             }
 
@@ -90,8 +90,8 @@ const segments: Command = {
 const marker: Command = {
     name: 'Marker',
     alias: 'MK',
-    start: () => ({
-        prompt: 'Marker point:',
+    start: ({ document: drawing }) => ({
+        prompt: `Marker after ${drawing.entities.length} lines:`,
         accept: () => ({ kind: 'done' }),
     }),
 }
@@ -100,6 +100,7 @@ const marker: Command = {
 function session(drawing = document): CommandSession {
     return createCommandSession(
         createHistory(drawing, { capacity: 10, highWaterRevision: 0 }),
+        nextIdState,
     )
 }
 
@@ -225,7 +226,7 @@ describe('command session', () => {
         ])
 
         expect(switched.active?.command).toBe(marker)
-        expect(commandPrompt(switched)).toBe('Marker point:')
+        expect(commandPrompt(switched)).toBe('Marker after 2 lines:')
         expect(lineStarts(switched.history)).toEqual([
             { x: 0, y: 0 },
             { x: 5, y: 0 },
@@ -240,6 +241,27 @@ describe('command session', () => {
             { x: 1, y: 1 },
         ])
         expect(redrawn.history.undoStack).toHaveLength(2)
+    })
+
+    it('gives new entities the next IDs and never reuses them', () => {
+        const draw = (from: CommandSession) =>
+            send(startCommand(from, segments), [
+                point(0, 0),
+                point(5, 0),
+                point(5, 5),
+                enter,
+            ])
+        const first = draw(session())
+        const undone = { ...first, history: undoHistory(first.history) }
+        const second = draw(undone)
+        const ids = (from: CommandSession) =>
+            from.history.document.entities.map(({ id }) => id)
+
+        expect(ids(first)).toEqual(['entity:commands:2', 'entity:commands:3'])
+        expect(first.ids).toEqual({ namespace: 'commands', nextSequence: 4 })
+        expect(ids(second)).toEqual(['entity:commands:4', 'entity:commands:5'])
+        expect(second.ids.nextSequence).toBe(6)
+        expect(escapeCommand(startCommand(first, segments)).ids).toBe(first.ids)
     })
 
     it('ends the command with a message when the document refuses its changes', () => {
@@ -258,6 +280,7 @@ describe('command session', () => {
         expect(finished.active).toBeUndefined()
         expect(finished.history).toBe(start.history)
         expect(finished.message).toMatch(/locked/i)
+        expect(finished.ids).toBe(start.ids)
         expect(escapeCommand(drawn)).toEqual(finished)
         expect(switched.history).toBe(start.history)
         expect(switched.message).toBe(finished.message)
