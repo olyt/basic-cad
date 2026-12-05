@@ -5,7 +5,6 @@ import {
     canRedo,
     canUndo,
     redoSession,
-    sendInput,
     startCommand,
     undoSession,
 } from './commands/command-session'
@@ -13,8 +12,13 @@ import { type Vector2 } from './geometry/vector'
 import CommandLine from './ui/CommandLine.vue'
 import CommandToolbar from './ui/CommandToolbar.vue'
 import DrawingViewport from './ui/DrawingViewport.vue'
-import { createEditorSession, sessionScene } from './ui/editor-session'
+import {
+    clickViewport,
+    createEditorSession,
+    sessionScene,
+} from './ui/editor-session'
 import StatusBar from './ui/StatusBar.vue'
+import { type WorldPick } from './viewport/hit-test'
 
 const cursor = shallowRef<Vector2>()
 const session = shallowRef(createEditorSession())
@@ -25,9 +29,9 @@ function start(command: Command): void {
     session.value = startCommand(session.value, command)
 }
 
-/** Passes a point picked in the viewport to the running command. */
-function pick(point: Vector2): void {
-    session.value = sendInput(session.value, { kind: 'point', point })
+/** Passes a click in the viewport to the running command, or selects with it. */
+function pick(click: WorldPick): void {
+    session.value = clickViewport(session.value, click)
 }
 
 /** Takes back the last undo step. */

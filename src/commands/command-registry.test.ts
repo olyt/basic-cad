@@ -7,7 +7,7 @@ function command(name: string, alias: string): Command {
     return {
         name,
         alias,
-        start: () => ({ prompt: '', accept: () => ({ kind: 'done' }) }),
+        start: () => ({ kind: 'done' }),
     }
 }
 

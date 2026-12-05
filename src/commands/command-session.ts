@@ -4,12 +4,13 @@ import {
     undoHistory,
     type DocumentHistory,
 } from '../document/history'
-import { allocateId, type IdState } from '../document/id'
+import { allocateId, type EntityId, type IdState } from '../document/id'
 import { type Entity } from '../document/schema'
 import { type Vector2 } from '../geometry/vector'
 import {
     type Command,
     type CommandInput,
+    type CommandOutcome,
     type CommandStep,
     type DocumentChanges,
     type NewEntity,
@@ -23,22 +24,29 @@ export interface ActiveCommand {
     readonly step: CommandStep
 }
 
-/** The drawing's history, the ID allocation state, the last accepted point and started command, the one running command if any, and the latest message for the user. */
+/** A command and what it answered on starting or on input. */
+interface CommandResult {
+    readonly command: Command
+    readonly outcome: CommandOutcome
+}
+
+/** The drawing's history, the ID allocation state, the selected entities, the last accepted point and started command, the one running command if any, and the latest message for the user. */
 export interface CommandSession {
     readonly history: DocumentHistory
     readonly ids: IdState
+    readonly selection: readonly EntityId[]
     readonly lastPoint?: Vector2
     readonly lastCommand?: Command
     readonly active?: ActiveCommand
     readonly message?: string
 }
 
-/** A session over the history with no command running; new entities get IDs from `ids`. */
+/** A session over the history with nothing selected and no command running; new entities get IDs from `ids`. */
 export function createCommandSession(
     history: DocumentHistory,
     ids: IdState,
 ): CommandSession {
-    return { history, ids }
+    return { history, ids, selection: [] }
 }
 
 /** Gives each new entity the next ID, returning the entities and the allocation state after them. */
@@ -103,15 +111,45 @@ export function escapeCommand(session: CommandSession): CommandSession {
     return finishCommand(session, session.active?.step.kept)
 }
 
-/** Starts a command, first ending the running one as Escape does. */
+/** Runs the command's next step, commits what it is done with, or shows why it refused. */
+function applyOutcome(
+    session: CommandSession,
+    { command, outcome }: CommandResult,
+): CommandSession {
+    if (outcome.kind === 'rejected') {
+        return { ...session, message: outcome.message }
+    }
+
+    if (outcome.kind === 'next') {
+        return { ...session, active: { command, step: outcome.step } }
+    }
+
+    return finishCommand(session, outcome.changes)
+}
+
+/** Starts a command on the selection, first ending the running one as Escape does. The selection is handed over and cleared. */
 export function startCommand(
     session: CommandSession,
     command: Command,
 ): CommandSession {
     const ended = escapeCommand(session)
-    const step = command.start({ document: ended.history.document })
+    const outcome = command.start({
+        document: ended.history.document,
+        selection: ended.selection,
+    })
+    const started = { ...ended, lastCommand: command, selection: [] }
 
-    return { ...ended, lastCommand: command, active: { command, step } }
+    return applyOutcome(started, { command, outcome })
+}
+
+/** Remembers an accepted point and clears the last message. */
+function acceptInput(
+    session: CommandSession,
+    input: CommandInput,
+): CommandSession {
+    const lastPoint = input.kind === 'point' ? input.point : session.lastPoint
+
+    return { ...session, lastPoint, message: undefined }
 }
 
 /** Passes a point or Enter to the running command's step. */
@@ -126,19 +164,22 @@ export function sendInput(
     }
 
     const outcome = active.step.accept(input)
+    const refused = outcome.kind === 'rejected'
+    const accepted = refused ? session : acceptInput(session, input)
 
-    if (outcome.kind === 'rejected') {
-        return { ...session, message: outcome.message }
+    return applyOutcome(accepted, { command: active.command, outcome })
+}
+
+/** Replaces the selection while no command runs, and clears the last message. */
+export function selectEntities(
+    session: CommandSession,
+    selection: readonly EntityId[],
+): CommandSession {
+    if (session.active !== undefined) {
+        return session
     }
 
-    const lastPoint = input.kind === 'point' ? input.point : session.lastPoint
-    const accepted = { ...session, lastPoint, message: undefined }
-
-    if (outcome.kind === 'next') {
-        return { ...accepted, active: { ...active, step: outcome.step } }
-    }
-
-    return finishCommand(accepted, outcome.changes)
+    return { ...session, selection, message: undefined }
 }
 
 /** Whether Undo has a step to take back; it waits while a command runs. */
@@ -151,7 +192,7 @@ export function canRedo({ active, history }: CommandSession): boolean {
     return active === undefined && history.redoStack.length > 0
 }
 
-/** Takes back the last undo step, if Undo is available. */
+/** Takes back the last undo step, if Undo is available, and clears the selection. */
 export function undoSession(session: CommandSession): CommandSession {
     if (!canUndo(session)) {
         return session
@@ -160,11 +201,12 @@ export function undoSession(session: CommandSession): CommandSession {
     return {
         ...session,
         history: undoHistory(session.history),
+        selection: [],
         message: undefined,
     }
 }
 
-/** Brings back the last undone step, if Redo is available. */
+/** Brings back the last undone step, if Redo is available, and clears the selection. */
 export function redoSession(session: CommandSession): CommandSession {
     if (!canRedo(session)) {
         return session
@@ -173,6 +215,7 @@ export function redoSession(session: CommandSession): CommandSession {
     return {
         ...session,
         history: redoHistory(session.history),
+        selection: [],
         message: undefined,
     }
 }

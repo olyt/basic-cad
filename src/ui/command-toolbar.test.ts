@@ -1,6 +1,7 @@
 import { createRenderer, h, nextTick, shallowRef } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { type Command } from '../commands/command'
+import { eraseCommand } from '../commands/erase-command'
 import { lineCommand } from '../commands/line-command'
 import CommandToolbar from './CommandToolbar.vue'
 
@@ -64,7 +65,7 @@ function tagsUnder(node: TestNode): string[] {
 }
 
 describe('command toolbar', () => {
-    it('shows Undo and Redo, a divider, then the Line button, each with an icon', () => {
+    it('shows Undo and Redo, a divider, then the Line and Erase buttons, each with an icon', () => {
         const { app, root, button } = mountToolbar()
         const toolbar = nodesUnder(root).find(({ tag }) => tag === 'div')!
 
@@ -77,7 +78,7 @@ describe('command toolbar', () => {
             .filter(({ tag }) => tag !== '#text')
             .map(({ tag, props }) => props['aria-label'] ?? tag)
 
-        expect(order).toEqual(['Undo', 'Redo', 'span', 'Line'])
+        expect(order).toEqual(['Undo', 'Redo', 'span', 'Line', 'Erase'])
         expect(button('Undo').props).toMatchObject({
             type: 'button',
             title: 'Undo (Ctrl/Cmd+Z)',
@@ -91,6 +92,11 @@ describe('command toolbar', () => {
             title: 'Line (L)',
             'aria-pressed': false,
         })
+        expect(button('Erase').props).toMatchObject({
+            type: 'button',
+            title: 'Erase (E)',
+            'aria-pressed': false,
+        })
         expect(tagsUnder(button('Undo'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Redo'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Line'))).toEqual([
@@ -98,6 +104,12 @@ describe('command toolbar', () => {
             'path',
             'circle',
             'circle',
+        ])
+        expect(tagsUnder(button('Erase'))).toEqual([
+            'svg',
+            'path',
+            'path',
+            'path',
         ])
         app.unmount()
     })
@@ -107,6 +119,8 @@ describe('command toolbar', () => {
 
         click('Line')
         expect(events.onStart).toHaveBeenCalledWith(lineCommand)
+        click('Erase')
+        expect(events.onStart).toHaveBeenLastCalledWith(eraseCommand)
 
         active.value = lineCommand
         await nextTick()

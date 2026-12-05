@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { markRaw, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import { type Vector2 } from '../geometry/vector'
+import { type WorldPick } from '../viewport/hit-test'
 import { ViewportEngine, type Scene } from '../viewport/viewport-engine'
 
 const props = defineProps<{ scene: Scene }>()
-const emit = defineEmits<{ cursor: [point: Vector2]; pick: [point: Vector2] }>()
+const emit = defineEmits<{
+    cursor: [point: Vector2]
+    pick: [pick: WorldPick]
+}>()
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const overlay = useTemplateRef<HTMLCanvasElement>('overlay')
 let engine: ViewportEngine | undefined
@@ -16,7 +20,7 @@ onMounted(() => {
                 { drawing: canvas.value, overlay: overlay.value },
                 {
                     onCursor: (point) => emit('cursor', point),
-                    onPick: (point) => emit('pick', point),
+                    onPick: (pick) => emit('pick', pick),
                 },
             ),
         )

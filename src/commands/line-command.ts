@@ -107,6 +107,8 @@ function pointStep(drawing: LineDrawing): CommandStep {
 export const lineCommand: Command = {
     name: 'Line',
     alias: 'L',
-    start: ({ document }) =>
-        pointStep({ properties: document.defaults, segments: [] }),
+    start: ({ document }) => ({
+        kind: 'next',
+        step: pointStep({ properties: document.defaults, segments: [] }),
+    }),
 }

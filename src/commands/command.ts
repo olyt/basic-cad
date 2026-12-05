@@ -1,4 +1,5 @@
 import { type ChangeSet, type RecordChanges } from '../document/change-set'
+import { type EntityId } from '../document/id'
 import { type DrawingDocument, type Entity } from '../document/schema'
 import { type Curve } from '../geometry/curve'
 import { type Vector2 } from '../geometry/vector'
@@ -44,7 +45,7 @@ export interface CommandDone extends OutcomeOf<'done'> {
     readonly changes?: DocumentChanges
 }
 
-/** The input is refused; the command stays on the same step and shows the message. */
+/** The input is refused with a message; the command stays on the same step, or doesn't run when refused at start. */
 export interface InputRejected extends OutcomeOf<'rejected'> {
     readonly message: string
 }
@@ -61,14 +62,15 @@ export interface CommandStep {
     preview?(pointer: Vector2): readonly Curve[]
 }
 
-/** What a command sees when it starts. */
+/** What a command sees when it starts: the drawing and the selected entities. */
 export interface CommandContext {
     readonly document: DrawingDocument
+    readonly selection: readonly EntityId[]
 }
 
-/** A command the user starts by its name or alias. */
+/** A command the user starts by its name or alias. Starting gives its first step, or ends or refuses it at once. */
 export interface Command {
     readonly name: string
     readonly alias: string
-    start(context: CommandContext): CommandStep
+    start(context: CommandContext): CommandOutcome
 }

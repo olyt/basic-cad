@@ -12,6 +12,7 @@ import { createLine } from '../geometry/curve'
 import { type Vector2 } from '../geometry/vector'
 import {
     type Command,
+    type CommandContext,
     type CommandInput,
     type CommandStep,
     type DocumentChanges,
@@ -25,6 +26,7 @@ import {
     escapeCommand,
     IDLE_PROMPT,
     redoSession,
+    selectEntities,
     sendInput,
     startCommand,
     undoSession,
@@ -88,15 +90,21 @@ function pickPoint(
 const segments: Command = {
     name: 'Segments',
     alias: 'SG',
-    start: ({ document: drawing }) => pickPoint(drawing, { lines: [] }),
+    start: ({ document: drawing }) => ({
+        kind: 'next',
+        step: pickPoint(drawing, { lines: [] }),
+    }),
 }
 
 const marker: Command = {
     name: 'Marker',
     alias: 'MK',
     start: ({ document: drawing }) => ({
-        prompt: `Marker after ${drawing.entities.length} lines:`,
-        accept: () => ({ kind: 'done' }),
+        kind: 'next',
+        step: {
+            prompt: `Marker after ${drawing.entities.length} lines:`,
+            accept: () => ({ kind: 'done' }),
+        },
     }),
 }
 
@@ -354,22 +362,113 @@ describe('command session', () => {
             name: 'Broken',
             alias: 'BR',
             start: () => ({
-                prompt: 'Any input:',
-                accept: () => ({
-                    kind: 'done',
-                    changes: {
-                        entities: {
-                            get creates(): never {
-                                throw new TypeError('Broken command.')
+                kind: 'next',
+                step: {
+                    prompt: 'Any input:',
+                    accept: () => ({
+                        kind: 'done',
+                        changes: {
+                            entities: {
+                                get creates(): never {
+                                    throw new TypeError('Broken command.')
+                                },
                             },
                         },
-                    },
-                }),
+                    }),
+                },
             }),
         }
 
         expect(() => sendInput(startCommand(session(), broken), enter)).toThrow(
             TypeError,
         )
+    })
+    it('selects entities only while no command runs, and clears the message', () => {
+        const drawn = send(startCommand(session(), segments), [
+            point(0, 0),
+            point(5, 0),
+            enter,
+        ])
+        const { id } = drawn.history.document.entities[0]!
+        const selected = selectEntities({ ...drawn, message: 'Earlier.' }, [id])
+        const running = startCommand(drawn, segments)
+
+        expect(session().selection).toEqual([])
+        expect(selected.selection).toEqual([id])
+        expect(selected.message).toBeUndefined()
+        expect(selectEntities(selected, []).selection).toEqual([])
+        expect(selectEntities(running, [id])).toBe(running)
+    })
+
+    it('hands the selection to the started command and clears it', () => {
+        const contexts: CommandContext[] = []
+        const inspector: Command = {
+            name: 'Inspector',
+            alias: 'IN',
+            start: (context) => {
+                contexts.push(context)
+
+                return { kind: 'done' }
+            },
+        }
+        const drawn = send(startCommand(session(), segments), [
+            point(0, 0),
+            point(5, 0),
+            enter,
+        ])
+        const { id } = drawn.history.document.entities[0]!
+        const started = startCommand(selectEntities(drawn, [id]), inspector)
+
+        expect(contexts).toEqual([
+            { document: drawn.history.document, selection: [id] },
+        ])
+        expect(started.selection).toEqual([])
+        expect(started.active).toBeUndefined()
+        expect(started.lastCommand).toBe(inspector)
+        expect(started.history).toBe(drawn.history)
+    })
+
+    it('commits a command done at start as one undo step, or shows why it refused to start', () => {
+        const remover: Command = {
+            name: 'Remover',
+            alias: 'RM',
+            start: ({ selection }) =>
+                selection.length === 0
+                    ? { kind: 'rejected', message: 'Nothing to remove.' }
+                    : {
+                          kind: 'done',
+                          changes: { entities: { deletes: selection } },
+                      },
+        }
+        const drawn = send(startCommand(session(), segments), [
+            point(0, 0),
+            point(5, 0),
+            point(5, 5),
+            enter,
+        ])
+        const { id } = drawn.history.document.entities[0]!
+        const removed = startCommand(selectEntities(drawn, [id]), remover)
+        const refused = startCommand(drawn, remover)
+
+        expect(lineStarts(removed.history)).toEqual([{ x: 5, y: 0 }])
+        expect(removed.history.undoStack).toHaveLength(2)
+        expect(removed.message).toBeUndefined()
+        expect(refused.message).toBe('Nothing to remove.')
+        expect(refused.active).toBeUndefined()
+        expect(refused.history).toBe(drawn.history)
+        expect(refused.lastCommand).toBe(remover)
+    })
+
+    it('clears the selection when it undoes or redoes', () => {
+        const drawn = send(startCommand(session(), segments), [
+            point(0, 0),
+            point(5, 0),
+            enter,
+        ])
+        const { id } = drawn.history.document.entities[0]!
+        const undone = undoSession(selectEntities(drawn, [id]))
+
+        expect(undone.selection).toEqual([])
+        expect(redoSession(selectEntities(undone, [id])).selection).toEqual([])
     })
 })

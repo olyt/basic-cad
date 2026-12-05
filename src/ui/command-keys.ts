@@ -2,9 +2,11 @@ import { onBeforeUnmount, onMounted, type Ref, type ShallowRef } from 'vue'
 import {
     escapeCommand,
     redoSession,
+    startCommand,
     undoSession,
     type CommandSession,
 } from '../commands/command-session'
+import { eraseCommand } from '../commands/erase-command'
 import { submitTypedInput } from '../commands/typed-input'
 import { COMMANDS } from './tools'
 
@@ -41,7 +43,14 @@ type KeyHandler = (
 type SessionAction = (session: CommandSession) => CommandSession
 
 const SUBMIT_KEYS = new Set(['Enter', ' '])
+// The Mac's Delete key sends Backspace.
+const ERASE_KEYS = new Set(['Delete', 'Backspace'])
 const FIELDS = 'input, select, textarea, [contenteditable]'
+
+/** Whether no Ctrl, Cmd or Alt is held. */
+function isPlain(press: KeyPress): boolean {
+    return !press.ctrlKey && !press.metaKey && !press.altKey
+}
 
 /** Whether the press is the Z key: by its letter, or by its position on layouts without Latin letters, such as Cyrillic. */
 function isZKey({ key, code }: KeyPress): boolean {
@@ -118,7 +127,36 @@ function historyKey(
     return session === state.session ? undefined : { ...state, session }
 }
 
-const KEY_HANDLERS: readonly KeyHandler[] = [submitKey, escapeKey, historyKey]
+/** Delete erases the selection while the command line is empty. */
+function eraseKey(
+    state: CommandLineState,
+    press: KeyPress,
+): CommandLineState | undefined {
+    if (!ERASE_KEYS.has(press.key)) {
+        return undefined
+    }
+
+    if (!isPlain(press)) {
+        return undefined
+    }
+
+    if (state.text !== '') {
+        return undefined
+    }
+
+    if (state.session.selection.length === 0) {
+        return undefined
+    }
+
+    return { ...state, session: startCommand(state.session, eraseCommand) }
+}
+
+const KEY_HANDLERS: readonly KeyHandler[] = [
+    submitKey,
+    escapeKey,
+    historyKey,
+    eraseKey,
+]
 
 /** The command line after a key press, or undefined to leave the key to the page. Other fields keep all their keys. */
 export function pressCommandKey(
@@ -142,7 +180,7 @@ export function pressCommandKey(
 
 /** Whether a press types a character, so that it belongs in the command line when focus is on a button or the page. */
 export function movesToCommandLine(press: KeyPress): boolean {
-    const plain = !press.ctrlKey && !press.metaKey && !press.altKey
+    const plain = isPlain(press)
     const character = press.key.length === 1 && press.key !== ' '
     const outside = press.focus === 'button' || press.focus === 'page'
 

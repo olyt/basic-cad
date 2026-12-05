@@ -2,6 +2,7 @@ import { createRenderer, defineComponent, ref, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type CommandInput } from '../commands/command'
 import {
+    selectEntities,
     sendInput,
     startCommand,
     type CommandSession,
@@ -249,6 +250,67 @@ describe('command line keys', () => {
         expect(movesToCommandLine(keyPress('l', ctrl))).toBe(false)
         expect(movesToCommandLine(keyPress('l', cmd))).toBe(false)
         expect(movesToCommandLine(keyPress('l', { altKey: true }))).toBe(false)
+    })
+})
+
+/** A drawing with one committed line, selected. */
+function selectedLine(): CommandSession {
+    const committed = committedLine()
+    const { id } = committed.history.document.entities[0]!
+
+    return selectEntities(committed, [id])
+}
+
+describe('erase keys', () => {
+    it('erases the selection with Delete or Backspace while the command line is empty', () => {
+        for (const key of ['Delete', 'Backspace']) {
+            for (const focus of ['command-line', 'button', 'page'] as const) {
+                const erased = pressCommandKey(
+                    withText(selectedLine()),
+                    keyPress(key, { focus }),
+                )
+
+                expect(erased?.session.history.document.entities).toEqual([])
+                expect(erased?.session.history.undoStack).toHaveLength(2)
+            }
+        }
+    })
+
+    it('leaves Delete and Backspace alone with nothing selected, with text to edit, with a modifier, or in another field', () => {
+        const selected = withText(selectedLine())
+
+        expect(
+            pressCommandKey(withText(committedLine()), keyPress('Delete')),
+        ).toBeUndefined()
+        expect(
+            pressCommandKey(
+                withText(selectedLine(), '1,'),
+                keyPress('Backspace', { focus: 'command-line' }),
+            ),
+        ).toBeUndefined()
+        expect(
+            pressCommandKey(selected, keyPress('Backspace', cmd)),
+        ).toBeUndefined()
+        expect(
+            pressCommandKey(selected, keyPress('Delete', ctrl)),
+        ).toBeUndefined()
+        expect(
+            pressCommandKey(selected, keyPress('Delete', { altKey: true })),
+        ).toBeUndefined()
+        expect(
+            pressCommandKey(selected, keyPress('Delete', { focus: 'field' })),
+        ).toBeUndefined()
+    })
+
+    it('erases the selection when E is submitted, or says to select something first', () => {
+        const submit = keyPress('Enter', { focus: 'command-line' })
+        const refused = pressCommandKey(withText(committedLine(), 'E'), submit)
+
+        expect(linesAfter(withText(selectedLine(), 'e'), submit)).toBe(0)
+        expect(refused?.session.message).toBe(
+            'Select something to erase first.',
+        )
+        expect(refused?.session.history.document.entities).toHaveLength(1)
     })
 })
 

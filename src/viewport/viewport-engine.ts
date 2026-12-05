@@ -3,6 +3,7 @@ import { subtract, type Vector2 } from '../geometry/vector'
 import { drawCrosshair } from './crosshair'
 import { drawCurves } from './curves'
 import { drawGrid } from './grid'
+import { type WorldPick } from './hit-test'
 import {
     INITIAL_CAMERA,
     panBy,
@@ -20,6 +21,8 @@ const WHEEL_LINE_PIXELS = 16
 const WHEEL_NOTCH = { pixels: 100, zoom: 1.2 }
 const DRAWING_COLOR = '#f2f6fa'
 const PREVIEW_COLOR = '#7fb4e6'
+const SELECTION = { color: '#5aa7ff', width: 3 }
+const PICK_TOLERANCE_PIXELS = 5
 
 /** The drawing canvas, and the overlay canvas stacked on it for the crosshair. */
 export interface ViewportLayers {
@@ -27,19 +30,20 @@ export interface ViewportLayers {
     readonly overlay: HTMLCanvasElement
 }
 
-/** What the viewport draws: the drawing's curves, and the preview that follows the pointer's world position. */
+/** What the viewport draws: the drawing's curves, the selected ones highlighted over them, and the preview that follows the pointer's world position. */
 export interface Scene {
     readonly curves: readonly Curve[]
+    readonly selected: readonly Curve[]
     readonly preview: (pointer: Vector2) => readonly Curve[]
 }
 
-/** Callbacks with world points: the one under the pointer, and the one picked by a left click. */
+/** Callbacks in world units: the point under the pointer, and a left click with its hit tolerance. */
 export interface ViewportHandlers {
     readonly onCursor: (point: Vector2) => void
-    readonly onPick: (point: Vector2) => void
+    readonly onPick: (pick: WorldPick) => void
 }
 
-const EMPTY_SCENE: Scene = { curves: [], preview: () => [] }
+const EMPTY_SCENE: Scene = { curves: [], selected: [], preview: () => [] }
 
 /** What a layer was drawn from. */
 interface Frame {
@@ -195,12 +199,15 @@ export class ViewportEngine {
         }
     }
 
-    /** Reports the world point under a left click. */
+    /** Reports the world point under a left click, and how far from it a few pixels reach. */
     private pickPoint(event: PointerEvent): void {
         const bounds = this.canvas.getBoundingClientRect()
         const view = viewThrough(this.camera, bounds)
 
-        this.handlers.onPick(screenToWorld(view, canvasPoint(event, bounds)))
+        this.handlers.onPick({
+            point: screenToWorld(view, canvasPoint(event, bounds)),
+            tolerance: PICK_TOLERANCE_PIXELS / view.scale,
+        })
     }
 
     /** Starts dragging the drawing with the middle button. */
@@ -325,7 +332,7 @@ export class ViewportEngine {
         this.reportCursor(viewThrough(this.camera, size))
     }
 
-    /** Redraws the grid, the axes and the drawing's curves. */
+    /** Redraws the grid, the axes and the drawing's curves, with the selected ones highlighted. */
     private drawDrawing(size: LayerSize, frame: Frame): void {
         const context = clearedLayer(this.canvas, size)
 
@@ -342,6 +349,11 @@ export class ViewportEngine {
             view,
             curves: frame.scene.curves,
             color: DRAWING_COLOR,
+        })
+        drawCurves(context, {
+            view,
+            curves: frame.scene.selected,
+            ...SELECTION,
         })
     }
 

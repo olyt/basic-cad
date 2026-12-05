@@ -22,8 +22,8 @@ const marker: Command = {
     name: 'Marker',
     alias: 'MK',
     start: () => ({
-        prompt: 'Marker point:',
-        accept: () => ({ kind: 'done' }),
+        kind: 'next',
+        step: { prompt: 'Marker point:', accept: () => ({ kind: 'done' }) },
     }),
 }
 const registry = createCommandRegistry([lineCommand, marker])

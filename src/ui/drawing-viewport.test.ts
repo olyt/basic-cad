@@ -25,7 +25,7 @@ function lastView(): View {
     return vi.mocked(drawGrid).mock.lastCall![1]
 }
 
-const emptyScene: Scene = { curves: [], preview: () => [] }
+const emptyScene: Scene = { curves: [], selected: [], preview: () => [] }
 
 /** Mounts the viewport on the fake drawing and overlay canvases, in template order. */
 function mountViewport(
@@ -381,7 +381,7 @@ describe('drawing viewport lifecycle', () => {
         app.unmount()
     })
 
-    it('reports the world point under a left click and nothing for other buttons', () => {
+    it('reports a left click as a world point with a 5-pixel tolerance, and nothing for other buttons', () => {
         const browser = viewportBrowser()
         const onPick = vi.fn()
         const app = mountViewport(browser, { onPick })
@@ -398,25 +398,54 @@ describe('drawing viewport lifecycle', () => {
         press(1)
         press(2)
         expect(onPick).toHaveBeenCalledTimes(1)
-        expect(onPick).toHaveBeenLastCalledWith({ x: -49.5, y: 39.75 })
+        expect(onPick).toHaveBeenLastCalledWith({
+            point: { x: -49.5, y: 39.75 },
+            tolerance: 5,
+        })
+
+        browser.dispatch('wheel', {
+            deltaMode: 0,
+            deltaY: -100,
+            clientX: 70.5,
+            clientY: 50.25,
+            preventDefault: vi.fn(),
+        })
+        browser.flushFrame()
+        press(0)
+        expect(lastView().scale).toBe(1.2)
+        expect(onPick).toHaveBeenLastCalledWith({
+            point: { x: -49.5, y: 39.75 },
+            tolerance: 5 / 1.2,
+        })
         app.unmount()
     })
 
-    it('draws the scene curves under the grid and the preview at the pointer on the overlay', async () => {
+    it('draws the scene curves under the grid, the selected ones over them, and the preview at the pointer on the overlay', async () => {
         const browser = viewportBrowser()
         const committed: Curve[] = [createLine({ x: 0, y: 0 }, { x: 5, y: 5 })]
         const preview = vi.fn((pointer: Vector2): readonly Curve[] => [
             createLine({ x: 0, y: 0 }, pointer),
         ])
-        const scene = shallowRef<Scene>({ curves: committed, preview })
+        const selected = [committed[0]!]
+        const scene = shallowRef<Scene>({
+            curves: committed,
+            selected,
+            preview,
+        })
         const app = mountViewport(browser, { scene })
 
         browser.flushFrame()
-        expect(drawCurves).toHaveBeenCalledTimes(1)
-        expect(drawCurves).toHaveBeenLastCalledWith(browser.context, {
+        expect(drawCurves).toHaveBeenCalledTimes(2)
+        expect(drawCurves).toHaveBeenNthCalledWith(1, browser.context, {
             view: lastView(),
             curves: committed,
-            color: expect.any(String),
+            color: '#f2f6fa',
+        })
+        expect(drawCurves).toHaveBeenLastCalledWith(browser.context, {
+            view: lastView(),
+            curves: selected,
+            color: '#5aa7ff',
+            width: 3,
         })
 
         browser.dispatch('pointermove', {
@@ -438,7 +467,7 @@ describe('drawing viewport lifecycle', () => {
             createLine({ x: 5, y: 5 }, { x: 9, y: 1 }),
         ]
 
-        scene.value = { curves: next, preview: () => [] }
+        scene.value = { curves: next, selected: [], preview: () => [] }
         await nextTick()
         browser.flushFrame()
         expect(drawGrid).toHaveBeenCalledTimes(2)
@@ -460,7 +489,7 @@ describe('drawing viewport lifecycle', () => {
         const browser = viewportBrowser()
         const preview = vi.fn((): readonly Curve[] => [])
         const app = mountViewport(browser, {
-            scene: shallowRef<Scene>({ curves: [], preview }),
+            scene: shallowRef<Scene>({ curves: [], selected: [], preview }),
         })
 
         browser.flushFrame()
