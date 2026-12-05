@@ -1,0 +1,290 @@
+import { describe, expect, it } from 'vitest'
+import { createEmptyDocument } from '../document/document'
+import { admitDocument } from '../document/document-admission'
+import {
+    createHistory,
+    undoHistory,
+    type DocumentHistory,
+} from '../document/history'
+import { createIdState, parseId } from '../document/id'
+import { type DrawingDocument, type Entity } from '../document/schema'
+import { createLine } from '../geometry/curve'
+import { type Vector2 } from '../geometry/vector'
+import {
+    type Command,
+    type CommandInput,
+    type CommandStep,
+    type DocumentChanges,
+} from './command'
+import {
+    commandPrompt,
+    createCommandSession,
+    escapeCommand,
+    IDLE_PROMPT,
+    sendInput,
+    startCommand,
+    type CommandSession,
+} from './command-session'
+
+const { document } = createEmptyDocument(createIdState('commands', 0), {
+    modelTolerance: { distance: 0.001 },
+})
+const enter: CommandInput = { kind: 'enter' }
+
+/** Point input at (x, y). */
+function point(x: number, y: number): CommandInput {
+    return { kind: 'point', point: { x, y } }
+}
+
+/** Each picked point after the first adds a line from the previous one, like LINE. */
+function pickPoint(
+    drawing: DrawingDocument,
+    { lines, last }: { lines: readonly Entity[]; last?: Vector2 },
+): CommandStep {
+    const created: DocumentChanges | undefined =
+        lines.length > 0 ? { entities: { creates: lines } } : undefined
+
+    return {
+        prompt: last === undefined ? 'First point:' : 'Next point:',
+        kept: created,
+        accept(input) {
+            if (input.kind === 'enter') {
+                return { kind: 'done', changes: created }
+            }
+
+            if (last === undefined) {
+                return {
+                    kind: 'next',
+                    step: pickPoint(drawing, { lines, last: input.point }),
+                }
+            }
+
+            if (last.x === input.point.x && last.y === input.point.y) {
+                return { kind: 'rejected', message: 'Pick a different point.' }
+            }
+
+            const sequence = drawing.entities.length + lines.length
+            const line: Entity = {
+                ...drawing.defaults,
+                id: parseId('entity', `entity:fake:${sequence}`),
+                geometry: createLine(last, input.point),
+            }
+
+            return {
+                kind: 'next',
+                step: pickPoint(drawing, {
+                    lines: [...lines, line],
+                    last: input.point,
+                }),
+            }
+        },
+    }
+}
+
+const segments: Command = {
+    name: 'Segments',
+    alias: 'SG',
+    start: ({ document: drawing }) => pickPoint(drawing, { lines: [] }),
+}
+
+const marker: Command = {
+    name: 'Marker',
+    alias: 'MK',
+    start: () => ({
+        prompt: 'Marker point:',
+        accept: () => ({ kind: 'done' }),
+    }),
+}
+
+/** A fresh session over the drawing, with room for ten undo steps. */
+function session(drawing = document): CommandSession {
+    return createCommandSession(
+        createHistory(drawing, { capacity: 10, highWaterRevision: 0 }),
+    )
+}
+
+/** Feeds the inputs to the session in order. */
+function send(
+    current: CommandSession,
+    inputs: readonly CommandInput[],
+): CommandSession {
+    return inputs.reduce(sendInput, current)
+}
+
+/** The start points of the drawing's lines. */
+function lineStarts(history: DocumentHistory): Vector2[] {
+    return history.document.entities.map(({ geometry }) =>
+        geometry.type === 'line' ? geometry.start : { x: NaN, y: NaN },
+    )
+}
+
+describe('command session', () => {
+    it('waits for a command with the idle prompt and ignores input', () => {
+        const idle = session()
+
+        expect(commandPrompt(idle)).toBe(IDLE_PROMPT)
+        expect(idle.active).toBeUndefined()
+        expect(sendInput(idle, point(1, 2))).toBe(idle)
+        expect(sendInput(idle, enter)).toBe(idle)
+    })
+
+    it('shows the prompt of each step as the command moves on', () => {
+        const started = startCommand(session(), segments)
+        const picked = sendInput(started, point(0, 0))
+
+        expect(started.active?.command).toBe(segments)
+        expect(commandPrompt(started)).toBe('First point:')
+        expect(commandPrompt(picked)).toBe('Next point:')
+        expect(picked.history).toBe(started.history)
+    })
+
+    it('keeps the step on rejected input and shows the message until the next input', () => {
+        const picked = send(startCommand(session(), segments), [point(0, 0)])
+        const rejected = sendInput(picked, point(0, 0))
+        const moved = sendInput(rejected, point(5, 0))
+
+        expect(rejected.message).toBe('Pick a different point.')
+        expect(rejected.active).toBe(picked.active)
+        expect(moved.message).toBeUndefined()
+        expect(commandPrompt(moved)).toBe('Next point:')
+    })
+
+    it('commits a finished command as one undo step through a change set', () => {
+        const start = session()
+        const done = send(startCommand(start, segments), [
+            point(0, 0),
+            point(5, 0),
+            point(5, 5),
+            enter,
+        ])
+
+        expect(done.active).toBeUndefined()
+        expect(commandPrompt(done)).toBe(IDLE_PROMPT)
+        expect(lineStarts(done.history)).toEqual([
+            { x: 0, y: 0 },
+            { x: 5, y: 0 },
+        ])
+        expect(done.history.document.revision).toBe(1)
+        expect(done.history.undoStack).toHaveLength(1)
+        expect(undoHistory(done.history).document).toEqual(
+            start.history.document,
+        )
+    })
+
+    it('leaves the document alone when a command finishes without changes', () => {
+        const start = session()
+
+        expect(send(startCommand(start, segments), [enter]).history).toBe(
+            start.history,
+        )
+        expect(send(startCommand(start, marker), [enter]).history).toBe(
+            start.history,
+        )
+    })
+
+    it('commits what the step keeps on Escape as one undo step', () => {
+        const drawn = send(startCommand(session(), segments), [
+            point(0, 0),
+            point(5, 0),
+            point(5, 5),
+            point(9, 9),
+        ])
+        const escaped = escapeCommand(drawn)
+
+        expect(escaped.active).toBeUndefined()
+        expect(lineStarts(escaped.history)).toEqual([
+            { x: 0, y: 0 },
+            { x: 5, y: 0 },
+            { x: 5, y: 5 },
+        ])
+        expect(escaped.history.undoStack).toHaveLength(1)
+    })
+
+    it('discards the command on Escape when its step keeps nothing', () => {
+        const start = session()
+        const picked = send(startCommand(start, segments), [point(0, 0)])
+        const escaped = escapeCommand(picked)
+
+        expect(escaped.active).toBeUndefined()
+        expect(escaped.history).toBe(start.history)
+        expect(escapeCommand(start)).toEqual(start)
+    })
+
+    it('runs one command at a time, ending the running one as Escape does', () => {
+        const drawn = send(startCommand(session(), segments), [
+            point(0, 0),
+            point(5, 0),
+            point(7, 7),
+        ])
+        const switched = startCommand(drawn, marker)
+        const restarted = startCommand(sendInput(switched, enter), segments)
+        const redrawn = send(startCommand(drawn, segments), [
+            point(1, 1),
+            point(2, 2),
+            enter,
+        ])
+
+        expect(switched.active?.command).toBe(marker)
+        expect(commandPrompt(switched)).toBe('Marker point:')
+        expect(lineStarts(switched.history)).toEqual([
+            { x: 0, y: 0 },
+            { x: 5, y: 0 },
+        ])
+        expect(switched.history.undoStack).toHaveLength(1)
+        expect(restarted.history).toBe(switched.history)
+        expect(commandPrompt(restarted)).toBe('First point:')
+        expect(redrawn.message).toBeUndefined()
+        expect(lineStarts(redrawn.history)).toEqual([
+            { x: 0, y: 0 },
+            { x: 5, y: 0 },
+            { x: 1, y: 1 },
+        ])
+        expect(redrawn.history.undoStack).toHaveLength(2)
+    })
+
+    it('ends the command with a message when the document refuses its changes', () => {
+        const locked = admitDocument({
+            ...document,
+            layers: [{ ...document.layers[0]!, locked: true }],
+        })
+        const start = session(locked)
+        const drawn = send(startCommand(start, segments), [
+            point(0, 0),
+            point(5, 0),
+        ])
+        const finished = sendInput(drawn, enter)
+        const switched = startCommand(drawn, marker)
+
+        expect(finished.active).toBeUndefined()
+        expect(finished.history).toBe(start.history)
+        expect(finished.message).toMatch(/locked/i)
+        expect(escapeCommand(drawn)).toEqual(finished)
+        expect(switched.history).toBe(start.history)
+        expect(switched.message).toBe(finished.message)
+        expect(switched.active?.command).toBe(marker)
+    })
+
+    it('lets errors other than document refusals through', () => {
+        const broken: Command = {
+            name: 'Broken',
+            alias: 'BR',
+            start: () => ({
+                prompt: 'Any input:',
+                accept: () => ({
+                    kind: 'done',
+                    changes: {
+                        entities: {
+                            get creates(): never {
+                                throw new TypeError('Broken command.')
+                            },
+                        },
+                    },
+                }),
+            }),
+        }
+
+        expect(() => sendInput(startCommand(session(), broken), enter)).toThrow(
+            TypeError,
+        )
+    })
+})
