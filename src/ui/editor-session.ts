@@ -9,6 +9,7 @@ import { createHistory } from '../document/history'
 import { createIdState } from '../document/id'
 import { type Curve } from '../geometry/curve'
 import { pickEntity, type WorldPick } from '../viewport/hit-test'
+import { snapToEndpoint } from '../viewport/snap'
 import { type Scene } from '../viewport/viewport-engine'
 
 const HISTORY_CAPACITY = 100
@@ -40,16 +41,20 @@ function selectedCurves({ history, selection }: CommandSession): Curve[] {
         .map(({ geometry }) => geometry)
 }
 
-/** The drawing's curves with what the running command keeps, the selected curves, and the command's preview. */
+/** The drawing's curves with what the running command keeps, the selected curves, the command's preview, and, while a command asks for a point, snapping to endpoints. */
 export function sessionScene(session: CommandSession): Scene {
     const { history, active } = session
-    const kept = active?.step.kept?.entities?.creates ?? []
-    const entities = [...history.document.entities, ...kept]
+    const keptEntities = active?.step.kept?.entities?.creates ?? []
+    const kept = keptEntities.map(({ geometry }) => geometry)
+    const drawn = history.document.entities.map(({ geometry }) => geometry)
+    const targets = { document: history.document, extra: kept }
 
     return {
-        curves: entities.map(({ geometry }) => geometry),
+        curves: [...drawn, ...kept],
         selected: selectedCurves(session),
         preview: (pointer) => active?.step.preview?.(pointer) ?? [],
+        snap: (pick) =>
+            active === undefined ? undefined : snapToEndpoint(targets, pick),
     }
 }
 

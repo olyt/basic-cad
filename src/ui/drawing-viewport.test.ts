@@ -5,6 +5,7 @@ import { type Vector2 } from '../geometry/vector'
 import { drawCrosshair } from '../viewport/crosshair'
 import { drawCurves } from '../viewport/curves'
 import { drawGrid } from '../viewport/grid'
+import { drawSnapMarker } from '../viewport/snap-marker'
 import {
     INITIAL_CAMERA,
     screenToWorld,
@@ -17,6 +18,7 @@ import DrawingViewport from './DrawingViewport.vue'
 vi.mock('../viewport/grid', () => ({ drawGrid: vi.fn() }))
 vi.mock('../viewport/crosshair', () => ({ drawCrosshair: vi.fn() }))
 vi.mock('../viewport/curves', () => ({ drawCurves: vi.fn() }))
+vi.mock('../viewport/snap-marker', () => ({ drawSnapMarker: vi.fn() }))
 
 type Listener = (event: object) => void
 
@@ -25,7 +27,12 @@ function lastView(): View {
     return vi.mocked(drawGrid).mock.lastCall![1]
 }
 
-const emptyScene: Scene = { curves: [], selected: [], preview: () => [] }
+const emptyScene: Scene = {
+    curves: [],
+    selected: [],
+    preview: () => [],
+    snap: () => undefined,
+}
 
 /** Mounts the viewport on the fake drawing and overlay canvases, in template order. */
 function mountViewport(
@@ -428,6 +435,7 @@ describe('drawing viewport lifecycle', () => {
         ])
         const selected = [committed[0]!]
         const scene = shallowRef<Scene>({
+            ...emptyScene,
             curves: committed,
             selected,
             preview,
@@ -467,7 +475,7 @@ describe('drawing viewport lifecycle', () => {
             createLine({ x: 5, y: 5 }, { x: 9, y: 1 }),
         ]
 
-        scene.value = { curves: next, selected: [], preview: () => [] }
+        scene.value = { ...emptyScene, curves: next }
         await nextTick()
         browser.flushFrame()
         expect(drawGrid).toHaveBeenCalledTimes(2)
@@ -482,6 +490,60 @@ describe('drawing viewport lifecycle', () => {
             color: expect.any(String),
         })
         expect(drawCrosshair).toHaveBeenCalledTimes(2)
+        expect(drawSnapMarker).not.toHaveBeenCalled()
+        app.unmount()
+    })
+
+    it('snaps the preview, the marker and a click to the point the scene gives within 10 pixels', () => {
+        const browser = viewportBrowser()
+        const onPick = vi.fn()
+        const target = { x: 3, y: 4 }
+        const snap = vi.fn((): Vector2 | undefined => target)
+        const preview = vi.fn((): readonly Curve[] => [])
+        const app = mountViewport(browser, {
+            onPick,
+            scene: shallowRef<Scene>({ ...emptyScene, preview, snap }),
+        })
+
+        browser.flushFrame()
+        browser.dispatch('pointermove', {
+            pointerId: 1,
+            clientX: 120,
+            clientY: 60,
+        })
+        browser.flushFrame()
+        expect(snap).toHaveBeenLastCalledWith({
+            point: { x: 0, y: 30 },
+            tolerance: 10,
+        })
+        expect(preview).toHaveBeenLastCalledWith(target)
+        expect(drawSnapMarker).toHaveBeenCalledTimes(1)
+        expect(drawSnapMarker).toHaveBeenLastCalledWith(
+            browser.overlayContext,
+            worldToScreen(lastView(), target),
+        )
+
+        browser.dispatch('wheel', {
+            deltaMode: 0,
+            deltaY: -100,
+            clientX: 70.5,
+            clientY: 50.25,
+            preventDefault: vi.fn(),
+        })
+        browser.dispatch('pointerdown', {
+            button: 0,
+            pointerId: 1,
+            clientX: 70.5,
+            clientY: 50.25,
+        })
+        expect(snap).toHaveBeenLastCalledWith({
+            point: { x: -49.5, y: 39.75 },
+            tolerance: 10 / 1.2,
+        })
+        expect(onPick).toHaveBeenLastCalledWith({
+            point: target,
+            tolerance: 5 / 1.2,
+        })
         app.unmount()
     })
 
@@ -489,7 +551,7 @@ describe('drawing viewport lifecycle', () => {
         const browser = viewportBrowser()
         const preview = vi.fn((): readonly Curve[] => [])
         const app = mountViewport(browser, {
-            scene: shallowRef<Scene>({ curves: [], selected: [], preview }),
+            scene: shallowRef<Scene>({ ...emptyScene, preview }),
         })
 
         browser.flushFrame()

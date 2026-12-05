@@ -24,9 +24,10 @@ interface PickModel {
     readonly entities: ReadonlyMap<EntityId, Entity>
 }
 
-interface Hit {
-    readonly id: EntityId
-    readonly distance: number
+/** How far an item is from the pick point, and how far still counts. */
+export interface Nearness<Item> {
+    readonly measure: (item: Item) => number
+    readonly tolerance: number
 }
 
 const pickModels = new WeakMap<DrawingDocument, PickModel>()
@@ -64,8 +65,11 @@ function pickBox({ point, tolerance }: WorldPick): BoundingBox {
     }
 }
 
-/** The entities near the pick point on shown layers, in drawing order. */
-function candidates(document: DrawingDocument, pick: WorldPick): Entity[] {
+/** The entities whose bounds come within the tolerance of the pick point, on shown layers, in drawing order. */
+export function entitiesNear(
+    document: DrawingDocument,
+    pick: WorldPick,
+): Entity[] {
     const { index, entities } = pickModel(document)
     const shown = new Set(document.layers.filter(isShown).map(({ id }) => id))
 
@@ -75,22 +79,37 @@ function candidates(document: DrawingDocument, pick: WorldPick): Entity[] {
         .filter(({ layerId }) => shown.has(layerId))
 }
 
+/** The item nearest the pick point within the tolerance, if any; on a tie the first wins. */
+export function nearestWithin<Item>(
+    items: readonly Item[],
+    { measure, tolerance }: Nearness<Item>,
+): Item | undefined {
+    let nearest: Item | undefined
+    let nearestDistance = Infinity
+
+    for (const item of items) {
+        const distance = measure(item)
+        const within = distance <= tolerance
+        const closer = distance < nearestDistance
+
+        if (within && closer) {
+            nearest = item
+            nearestDistance = distance
+        }
+    }
+
+    return nearest
+}
+
 /** The entity nearest the pick point within the tolerance, if any; on a tie the first in drawing order wins. Hidden and frozen layers can't be picked. */
 export function pickEntity(
     document: DrawingDocument,
     pick: WorldPick,
 ): EntityId | undefined {
-    let nearest: Hit | undefined
+    const hit = nearestWithin(entitiesNear(document, pick), {
+        measure: ({ geometry }) => closestPoint(geometry, pick.point).distance,
+        tolerance: pick.tolerance,
+    })
 
-    for (const { id, geometry } of candidates(document, pick)) {
-        const { distance } = closestPoint(geometry, pick.point)
-        const within = distance <= pick.tolerance
-        const closer = distance < (nearest?.distance ?? Infinity)
-
-        if (within && closer) {
-            nearest = { id, distance }
-        }
-    }
-
-    return nearest?.id
+    return hit?.id
 }

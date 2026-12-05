@@ -117,4 +117,48 @@ describe('editor session', () => {
         expect(clicked.selection).toEqual([])
         expect(clicked.active?.command).toBe(lineCommand)
     })
+    it('snaps to line endpoints only while a command runs, including the segments it has accepted', () => {
+        const committed = sendInput(drawing([point(0, 0), point(5, 0)]), {
+            kind: 'enter',
+        })
+        const running = [point(20, 0), point(25, 0)].reduce(
+            sendInput,
+            startCommand(committed, lineCommand),
+        )
+        const near = (x: number, y: number) => ({
+            point: { x, y },
+            tolerance: 1,
+        })
+
+        expect(sessionScene(committed).snap(near(5.2, 0.1))).toBeUndefined()
+        expect(sessionScene(running).snap(near(5.2, 0.1))).toEqual({
+            x: 5,
+            y: 0,
+        })
+        expect(sessionScene(running).snap(near(24.6, 0.3))).toEqual({
+            x: 25,
+            y: 0,
+        })
+    })
+
+    it('starts a segment exactly on the endpoint a click snaps to', () => {
+        const committed = sendInput(drawing([point(0, 0), point(0.1, 0.7)]), {
+            kind: 'enter',
+        })
+        const running = startCommand(committed, lineCommand)
+        const tolerance = 0.01
+        const snapped = sessionScene(running).snap({
+            point: { x: 0.1003, y: 0.6998 },
+            tolerance,
+        })!
+        const drawn = sendInput(
+            clickViewport(running, { point: snapped, tolerance }),
+            point(1, 1),
+        )
+        const ended = sendInput(drawn, { kind: 'enter' })
+
+        expect(ended.history.document.entities[1]!.geometry).toEqual(
+            createLine({ x: 0.1, y: 0.7 }, { x: 1, y: 1 }),
+        )
+    })
 })

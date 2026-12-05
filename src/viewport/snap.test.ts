@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest'
+import { createEmptyDocument } from '../document/document'
+import { admitDocument } from '../document/document-admission'
+import { createIdState, parseId } from '../document/id'
+import { type Entity, type Layer } from '../document/schema'
+import {
+    createCircle,
+    createLine,
+    type Curve,
+    type Line,
+} from '../geometry/curve'
+import { type Vector2 } from '../geometry/vector'
+import { snapToEndpoint } from './snap'
+
+const { document: empty } = createEmptyDocument(createIdState('snap', 0), {
+    modelTolerance: { distance: 1e-7 },
+})
+const zero = empty.layers[0]!
+
+/** A layer like layer 0 with the given name and properties. */
+function layer(name: string, properties: Partial<Layer>): Layer {
+    return {
+        ...zero,
+        id: parseId('layer', `layer:${name}:0`),
+        name,
+        ...properties,
+    }
+}
+
+const hidden = layer('Hidden', { visible: false })
+const frozen = layer('Frozen', { frozen: true })
+const locked = layer('Locked', { locked: true })
+
+/** An entity with the curve on the layer. */
+function entity(
+    name: string,
+    { geometry, layer: { id } }: { geometry: Curve; layer: Layer },
+): Entity {
+    return {
+        ...empty.defaults,
+        id: parseId('entity', `entity:${name}:0`),
+        layerId: id,
+        geometry,
+    }
+}
+
+/** The line from (x1, y1) to (x2, y2). */
+function line([x1, y1]: number[], [x2, y2]: number[]): Line {
+    return createLine({ x: x1!, y: y1! }, { x: x2!, y: y2! })
+}
+
+const document = admitDocument({
+    ...empty,
+    layers: [zero, hidden, frozen, locked],
+    entities: [
+        entity('base', { geometry: line([0, 0], [10, 0]), layer: zero }),
+        entity('post', { geometry: line([10, 3], [10, 10]), layer: zero }),
+        entity('hidden', { geometry: line([0, 1], [5, 1]), layer: hidden }),
+        entity('frozen', { geometry: line([0, -1], [5, -1]), layer: frozen }),
+        entity('locked', { geometry: line([20, 0], [30, 0]), layer: locked }),
+        entity('ring', {
+            geometry: createCircle({ x: 40, y: 0 }, 2),
+            layer: zero,
+        }),
+    ],
+})
+const base = document.entities[0]!.geometry as Line
+const post = document.entities[1]!.geometry as Line
+
+/** The point the pick at (x, y) snaps to in the drawing, with optional extra curves. */
+function snapped(
+    { x, y, tolerance }: Vector2 & { tolerance: number },
+    extra: readonly Curve[] = [],
+) {
+    return snapToEndpoint({ document, extra }, { point: { x, y }, tolerance })
+}
+
+describe('endpoint snap', () => {
+    it('gives the exact endpoint nearest the pick within the tolerance', () => {
+        expect(snapped({ x: 10.3, y: 0.4, tolerance: 1 })).toBe(base.end)
+        expect(snapped({ x: 10, y: 2, tolerance: 2 })).toBe(post.start)
+        expect(snapped({ x: 0.2, y: -0.2, tolerance: 1 })).toBe(base.start)
+    })
+
+    it('counts an endpoint exactly at the tolerance, and gives a tie to the first in drawing order', () => {
+        expect(snapped({ x: 11, y: 0, tolerance: 1 })).toBe(base.end)
+        expect(snapped({ x: 11, y: 0, tolerance: 0.99 })).toBeUndefined()
+        expect(snapped({ x: 10, y: 1.5, tolerance: 2 })).toBe(base.end)
+    })
+
+    it('snaps to nothing away from endpoints, including along a line or on a circle', () => {
+        expect(snapped({ x: 5, y: 0.2, tolerance: 1 })).toBeUndefined()
+        expect(snapped({ x: 10.8, y: 0.8, tolerance: 1 })).toBeUndefined()
+        expect(snapped({ x: 42, y: 0, tolerance: 1 })).toBeUndefined()
+        expect(
+            snapToEndpoint(
+                { document: empty, extra: [] },
+                { point: { x: 0, y: 0 }, tolerance: 1 },
+            ),
+        ).toBeUndefined()
+    })
+
+    it('skips hidden and frozen layers but snaps to locked ones', () => {
+        expect(snapped({ x: 0, y: 0.9, tolerance: 1 })).toBe(base.start)
+        expect(snapped({ x: 0, y: -0.95, tolerance: 1 })).toBe(base.start)
+        expect(snapped({ x: 5, y: 0.95, tolerance: 0.5 })).toBeUndefined()
+        expect(snapped({ x: 20.5, y: 0, tolerance: 1 })).toEqual({
+            x: 20,
+            y: 0,
+        })
+    })
+
+    it('snaps to the extra curves too, after the drawing on a tie', () => {
+        const extra = line([10, 0], [15, 5])
+
+        expect(snapped({ x: 15.2, y: 5, tolerance: 1 }, [extra])).toBe(
+            extra.end,
+        )
+        expect(snapped({ x: 10, y: 0.1, tolerance: 1 }, [extra])).toBe(base.end)
+        expect(snapped({ x: 15.2, y: 5, tolerance: 1 })).toBeUndefined()
+    })
+})
