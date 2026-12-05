@@ -20,7 +20,12 @@ function nodesUnder(root: TestNode): TestNode[] {
 function mountToolbar() {
     const active = shallowRef<Command>()
     const history = shallowRef({ canUndo: false, canRedo: false })
-    const events = { onStart: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn() }
+    const events = {
+        onStart: vi.fn(),
+        onUndo: vi.fn(),
+        onRedo: vi.fn(),
+        onZoomExtents: vi.fn(),
+    }
     const root: TestNode = { tag: 'root', props: {}, children: [] }
     const renderer = createRenderer<TestNode, TestNode>({
         createElement: (tag) => ({ tag, props: {}, children: [] }),
@@ -65,7 +70,7 @@ function tagsUnder(node: TestNode): string[] {
 }
 
 describe('command toolbar', () => {
-    it('shows Undo and Redo, a divider, then the Line and Erase buttons, each with an icon', () => {
+    it('shows Undo and Redo, the Line and Erase buttons, and Zoom extents, split by dividers, each with an icon', () => {
         const { app, root, button } = mountToolbar()
         const toolbar = nodesUnder(root).find(({ tag }) => tag === 'div')!
 
@@ -78,7 +83,15 @@ describe('command toolbar', () => {
             .filter(({ tag }) => tag !== '#text')
             .map(({ tag, props }) => props['aria-label'] ?? tag)
 
-        expect(order).toEqual(['Undo', 'Redo', 'span', 'Line', 'Erase'])
+        expect(order).toEqual([
+            'Undo',
+            'Redo',
+            'span',
+            'Line',
+            'Erase',
+            'span',
+            'Zoom extents',
+        ])
         expect(button('Undo').props).toMatchObject({
             type: 'button',
             title: 'Undo (Ctrl/Cmd+Z)',
@@ -108,6 +121,15 @@ describe('command toolbar', () => {
         expect(tagsUnder(button('Erase'))).toEqual([
             'svg',
             'path',
+            'path',
+            'path',
+        ])
+        expect(button('Zoom extents').props).toMatchObject({
+            type: 'button',
+            title: 'Zoom extents (double-click the middle button)',
+        })
+        expect(tagsUnder(button('Zoom extents'))).toEqual([
+            'svg',
             'path',
             'path',
         ])
@@ -148,6 +170,14 @@ describe('command toolbar', () => {
         click('Redo')
         expect(events.onUndo).toHaveBeenCalledTimes(1)
         expect(events.onRedo).toHaveBeenCalledTimes(1)
+        app.unmount()
+    })
+
+    it('asks for zoom extents on click', () => {
+        const { app, events, click } = mountToolbar()
+
+        click('Zoom extents')
+        expect(events.onZoomExtents).toHaveBeenCalledTimes(1)
         app.unmount()
     })
 })

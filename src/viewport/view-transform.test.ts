@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type Vector2 } from '../geometry/vector'
 import { seededRandom } from '../test-support/random'
 import {
+    fitBounds,
     panBy,
     screenToWorld,
     worldToScreen,
@@ -114,5 +115,61 @@ describe('view transform', () => {
 
         expect(moved.scale).toBe(view.scale)
         expect(worldToScreen(moved, grabbed)).toEqual({ x: 290, y: 95 })
+    })
+})
+
+describe('fitting a box in the view', () => {
+    const size = { width: 800, height: 600 }
+    const margin = 24
+
+    /** The camera fitting the box from (x1, y1) to (x2, y2) in the 800 × 600 view. */
+    function fit([x1, y1]: number[], [x2, y2]: number[]) {
+        const bounds = { min: { x: x1!, y: y1! }, max: { x: x2!, y: y2! } }
+
+        return fitBounds(size, { bounds, margin })
+    }
+
+    it('centers the box and leaves the margin on its tighter side', () => {
+        const wide = fit([0, 0], [100, 50])
+        const tall = fit([0, 0], [10, 100])
+
+        expect(wide).toEqual({ center: { x: 50, y: 25 }, scale: 7.52 })
+        expect(worldToScreen({ ...size, ...wide }, { x: 0, y: 0 })).toEqual({
+            x: 24,
+            y: 488,
+        })
+        expect(tall).toEqual({ center: { x: 5, y: 50 }, scale: 5.52 })
+        expect(worldToScreen({ ...size, ...tall }, { x: 10, y: 100 })).toEqual({
+            x: 427.6,
+            y: 24,
+        })
+    })
+
+    it('fits a box that is flat on one axis by its other axis', () => {
+        expect(fit([-50, 3], [50, 3])).toEqual({
+            center: { x: 0, y: 3 },
+            scale: 7.52,
+        })
+        expect(fit([7, -100], [7, 100])).toEqual({
+            center: { x: 7, y: 0 },
+            scale: 2.76,
+        })
+    })
+
+    it('stays within the zoom limits and keeps huge centers finite', () => {
+        expect(fit([-1e15, 0], [1e15, 1]).scale).toBe(1e-12)
+        expect(fit([0, 0], [1e-9, 1e-9]).scale).toBe(1e9)
+        expect(fit([1e308, 0], [1.6e308, 1]).center).toEqual({
+            x: 1.3e308,
+            y: 0.5,
+        })
+    })
+
+    it('fits a viewport smaller than its margins into a single pixel', () => {
+        const bounds = { min: { x: 0, y: 0 }, max: { x: 2, y: 1 } }
+
+        expect(
+            fitBounds({ width: 20, height: 30 }, { bounds, margin }).scale,
+        ).toBe(0.5)
     })
 })

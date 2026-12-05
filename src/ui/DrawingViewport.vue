@@ -33,6 +33,13 @@ watch(
     (scene) => engine?.show(scene),
 )
 
+/** Fits everything visible in the viewport. */
+function zoomExtents(): void {
+    engine?.zoomExtents()
+}
+
+defineExpose({ zoomExtents })
+
 onBeforeUnmount(() => engine?.dispose())
 </script>
 

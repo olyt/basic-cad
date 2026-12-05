@@ -8,6 +8,7 @@ import { createEmptyDocument } from '../document/document'
 import { createHistory } from '../document/history'
 import { createIdState } from '../document/id'
 import { type Curve } from '../geometry/curve'
+import { visibleExtents } from '../viewport/extents'
 import { pickEntity, type WorldPick } from '../viewport/hit-test'
 import { snapToEndpoint } from '../viewport/snap'
 import { type Scene } from '../viewport/viewport-engine'
@@ -41,7 +42,7 @@ function selectedCurves({ history, selection }: CommandSession): Curve[] {
         .map(({ geometry }) => geometry)
 }
 
-/** The drawing's curves with what the running command keeps, the selected curves, the command's preview, and, while a command asks for a point, snapping to endpoints. */
+/** The drawing's curves with what the running command keeps, the selected curves, the command's preview, snapping to endpoints while a command asks for a point, and the extents of what is visible. */
 export function sessionScene(session: CommandSession): Scene {
     const { history, active } = session
     const keptEntities = active?.step.kept?.entities?.creates ?? []
@@ -55,6 +56,7 @@ export function sessionScene(session: CommandSession): Scene {
         preview: (pointer) => active?.step.preview?.(pointer) ?? [],
         snap: (pick) =>
             active === undefined ? undefined : snapToEndpoint(targets, pick),
+        extents: () => visibleExtents(history.document, kept),
     }
 }
 

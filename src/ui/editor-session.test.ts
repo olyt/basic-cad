@@ -161,4 +161,25 @@ describe('editor session', () => {
             createLine({ x: 0.1, y: 0.7 }, { x: 1, y: 1 }),
         )
     })
+    it('gives the extents of the drawing with the running command’s accepted segments', () => {
+        const committed = sendInput(drawing([point(0, 0), point(5, 2)]), {
+            kind: 'enter',
+        })
+        const running = [point(-3, 1), point(-3, 4)].reduce(
+            sendInput,
+            startCommand(committed, lineCommand),
+        )
+
+        expect(
+            sessionScene(createEditorSession('editor')).extents(),
+        ).toBeUndefined()
+        expect(sessionScene(committed).extents()).toEqual({
+            min: { x: 0, y: 0 },
+            max: { x: 5, y: 2 },
+        })
+        expect(sessionScene(running).extents()).toEqual({
+            min: { x: -3, y: 0 },
+            max: { x: 5, y: 4 },
+        })
+    })
 })

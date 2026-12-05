@@ -1,4 +1,4 @@
-import { createRenderer, h, nextTick, shallowRef } from 'vue'
+import { createRenderer, h, nextTick, ref, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLine, type Curve } from '../geometry/curve'
 import { type Vector2 } from '../geometry/vector'
@@ -27,11 +27,16 @@ function lastView(): View {
     return vi.mocked(drawGrid).mock.lastCall![1]
 }
 
+interface ExposedViewport {
+    zoomExtents(): void
+}
+
 const emptyScene: Scene = {
     curves: [],
     selected: [],
     preview: () => [],
     snap: () => undefined,
+    extents: () => undefined,
 }
 
 /** Mounts the viewport on the fake drawing and overlay canvases, in template order. */
@@ -41,6 +46,7 @@ function mountViewport(
         onCursor = vi.fn(),
         onPick = vi.fn(),
         scene = shallowRef(emptyScene),
+        viewport = ref<ExposedViewport>(),
     } = {},
 ) {
     const canvases = [canvas, overlay]
@@ -58,7 +64,12 @@ function mountViewport(
         nextSibling: () => null,
     })
     const app = renderer.createApp(() =>
-        h(DrawingViewport, { scene: scene.value, onCursor, onPick }),
+        h(DrawingViewport, {
+            ref: viewport,
+            scene: scene.value,
+            onCursor,
+            onPick,
+        }),
     )
 
     app.mount({})
@@ -544,6 +555,76 @@ describe('drawing viewport lifecycle', () => {
             point: target,
             tolerance: 5 / 1.2,
         })
+        app.unmount()
+    })
+
+    it('fits the visible extents with a 24-pixel margin, or returns to the initial view when nothing is visible', async () => {
+        const browser = viewportBrowser()
+        const viewport = ref<ExposedViewport>()
+        const bounds = { min: { x: 0, y: 0 }, max: { x: 86, y: 23 } }
+        const scene = shallowRef<Scene>({
+            ...emptyScene,
+            extents: () => bounds,
+        })
+        const app = mountViewport(browser, { scene, viewport })
+
+        browser.flushFrame()
+        viewport.value!.zoomExtents()
+        browser.flushFrame()
+        expect(lastView()).toMatchObject({
+            center: { x: 43, y: 11.5 },
+            scale: 2,
+        })
+
+        scene.value = emptyScene
+        await nextTick()
+        viewport.value!.zoomExtents()
+        browser.flushFrame()
+        expect(lastView()).toMatchObject(INITIAL_CAMERA)
+        app.unmount()
+    })
+
+    it('fits the visible extents on a middle-button double-click only', () => {
+        const browser = viewportBrowser()
+        const bounds = { min: { x: 0, y: 0 }, max: { x: 86, y: 23 } }
+        const scene = shallowRef<Scene>({
+            ...emptyScene,
+            extents: () => bounds,
+        })
+        const app = mountViewport(browser, { scene })
+        const press = (timeStamp: number, clientX = 70) => {
+            browser.dispatch('pointerdown', {
+                button: 1,
+                buttons: 4,
+                pointerId: 1,
+                clientX,
+                clientY: 50,
+                timeStamp,
+            })
+            browser.dispatch('pointerup', { pointerId: 1 })
+            browser.flushFrame()
+        }
+
+        browser.flushFrame()
+        press(1000)
+        press(1501)
+        expect(lastView().scale).toBe(1)
+
+        press(1800, 75)
+        expect(lastView().scale).toBe(1)
+
+        press(2300, 72)
+        expect(lastView().scale).toBe(2)
+
+        browser.dispatch('wheel', {
+            deltaMode: 0,
+            deltaY: -100,
+            clientX: 70,
+            clientY: 50,
+            preventDefault: vi.fn(),
+        })
+        press(2600, 72)
+        expect(lastView().scale).toBe(2.4)
         app.unmount()
     })
 

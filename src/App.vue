@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { type Command } from './commands/command'
 import {
     canRedo,
@@ -23,6 +23,8 @@ import { type WorldPick } from './viewport/hit-test'
 const cursor = shallowRef<Vector2>()
 const session = shallowRef(createEditorSession())
 const scene = computed(() => sessionScene(session.value))
+const viewport =
+    useTemplateRef<InstanceType<typeof DrawingViewport>>('viewport')
 
 /** Starts a command from the toolbar. */
 function start(command: Command): void {
@@ -43,6 +45,11 @@ function undo(): void {
 function redo(): void {
     session.value = redoSession(session.value)
 }
+
+/** Fits everything visible in the viewport. */
+function zoomExtents(): void {
+    viewport.value?.zoomExtents()
+}
 </script>
 
 <template>
@@ -56,8 +63,14 @@ function redo(): void {
         @start="start"
         @undo="undo"
         @redo="redo"
+        @zoom-extents="zoomExtents"
     />
-    <DrawingViewport :scene="scene" @cursor="cursor = $event" @pick="pick" />
+    <DrawingViewport
+        ref="viewport"
+        :scene="scene"
+        @cursor="cursor = $event"
+        @pick="pick"
+    />
     <CommandLine :session="session" @change="session = $event" />
     <StatusBar :cursor="cursor" />
 </template>

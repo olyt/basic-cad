@@ -1,11 +1,13 @@
+import { type BoundingBox } from '../geometry/bounds'
 import { type Curve } from '../geometry/curve'
-import { subtract, type Vector2 } from '../geometry/vector'
+import { distance, subtract, type Vector2 } from '../geometry/vector'
 import { drawCrosshair } from './crosshair'
 import { drawCurves } from './curves'
 import { drawGrid } from './grid'
 import { type WorldPick } from './hit-test'
 import { drawSnapMarker } from './snap-marker'
 import {
+    fitBounds,
     INITIAL_CAMERA,
     panBy,
     screenToWorld,
@@ -26,6 +28,8 @@ const PREVIEW_COLOR = '#7fb4e6'
 const SELECTION = { color: '#5aa7ff', width: 3 }
 const PICK_TOLERANCE_PIXELS = 5
 const SNAP_TOLERANCE_PIXELS = 10
+const EXTENTS_MARGIN_PIXELS = 24
+const DOUBLE_CLICK = { milliseconds: 500, pixels: 4 }
 
 /** The drawing canvas, and the overlay canvas stacked on it for the crosshair. */
 export interface ViewportLayers {
@@ -33,12 +37,13 @@ export interface ViewportLayers {
     readonly overlay: HTMLCanvasElement
 }
 
-/** What the viewport draws: the drawing's curves, the selected ones highlighted over them, and the preview that follows the pointer's world position; `snap` gives the exact point a pick near the pointer snaps to, if any. */
+/** What the viewport draws: the drawing's curves, the selected ones highlighted over them, and the preview that follows the pointer's world position. `snap` gives the exact point a pick near the pointer snaps to, if any; `extents` gives the box around everything visible, if anything is. */
 export interface Scene {
     readonly curves: readonly Curve[]
     readonly selected: readonly Curve[]
     readonly preview: (pointer: Vector2) => readonly Curve[]
     readonly snap: (pick: WorldPick) => Vector2 | undefined
+    readonly extents: () => BoundingBox | undefined
 }
 
 /** Callbacks in world units: the point under the pointer, and a left click with its hit tolerance. */
@@ -52,6 +57,7 @@ const EMPTY_SCENE: Scene = {
     selected: [],
     preview: () => [],
     snap: () => undefined,
+    extents: () => undefined,
 }
 
 /** What a layer was drawn from. */
@@ -64,6 +70,12 @@ interface Frame {
 interface Pan {
     readonly pointerId: number
     readonly last: Vector2
+}
+
+/** When and where, in page CSS pixels, a button went down. */
+interface Press {
+    readonly time: number
+    readonly point: Vector2
 }
 
 interface LayerSize {
@@ -93,6 +105,18 @@ function snapTarget(
     { view, point }: { view: View; point: Vector2 },
 ): Vector2 | undefined {
     return scene.snap({ point, tolerance: SNAP_TOLERANCE_PIXELS / view.scale })
+}
+
+/** Whether the second press follows the first quickly and in about the same place. */
+function isDoubleClick(first: Press | undefined, second: Press): boolean {
+    if (first === undefined) {
+        return false
+    }
+
+    const quick = second.time - first.time <= DOUBLE_CLICK.milliseconds
+    const still = distance(first.point, second.point) <= DOUBLE_CLICK.pixels
+
+    return quick && still
 }
 
 /** The pointer's position in page CSS pixels. */
@@ -162,6 +186,7 @@ export class ViewportEngine {
     private overlayFrame?: Frame
     private reportedCursor?: Vector2
     private pan?: Pan
+    private middlePress?: Press
     private disposed = false
 
     constructor(layers: ViewportLayers, handlers: ViewportHandlers) {
@@ -213,6 +238,19 @@ export class ViewportEngine {
 
         if (event.button === MIDDLE_BUTTON) {
             this.startPan(event)
+            this.countMiddleClick(event)
+        }
+    }
+
+    /** Fits the drawing when the middle button goes down twice quickly in about the same place. */
+    private countMiddleClick(event: PointerEvent): void {
+        const press = { time: event.timeStamp, point: clientPoint(event) }
+        const double = isDoubleClick(this.middlePress, press)
+
+        this.middlePress = double ? undefined : press
+
+        if (double) {
+            this.zoomExtents()
         }
     }
 
@@ -278,6 +316,19 @@ export class ViewportEngine {
     show(scene: Scene): void {
         this.scene = scene
         this.scheduleDraw()
+    }
+
+    /** Fits everything visible in the viewport with a margin, or shows the initial view when nothing is. */
+    zoomExtents(): void {
+        const bounds = this.scene.extents()
+        const size = this.canvas.getBoundingClientRect()
+        const margin = EXTENTS_MARGIN_PIXELS
+
+        this.moveCamera(
+            bounds === undefined
+                ? INITIAL_CAMERA
+                : fitBounds(size, { bounds, margin }),
+        )
     }
 
     /** Shows the drawing through a new camera on the next frame. */

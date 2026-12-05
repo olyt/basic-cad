@@ -2,6 +2,7 @@
 import { type Command } from '../commands/command'
 import RedoIcon from './icons/RedoIcon.vue'
 import UndoIcon from './icons/UndoIcon.vue'
+import ZoomExtentsIcon from './icons/ZoomExtentsIcon.vue'
 import { TOOLS } from './tools'
 
 defineProps<{ active?: Command; canUndo: boolean; canRedo: boolean }>()
@@ -10,6 +11,7 @@ const emit = defineEmits<{
     start: [command: Command]
     undo: []
     redo: []
+    zoomExtents: []
 }>()
 </script>
 
@@ -47,6 +49,16 @@ const emit = defineEmits<{
             @click="emit('start', command)"
         >
             <component :is="icon" />
+        </button>
+        <span class="divider" aria-hidden="true"></span>
+        <button
+            type="button"
+            class="tool"
+            aria-label="Zoom extents"
+            title="Zoom extents (double-click the middle button)"
+            @click="emit('zoomExtents')"
+        >
+            <ZoomExtentsIcon />
         </button>
     </div>
 </template>

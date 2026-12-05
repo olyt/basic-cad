@@ -52,8 +52,8 @@ function pickModel(document: DrawingDocument): PickModel {
     return model
 }
 
-/** Whether the layer is shown, so its entities can be picked. */
-function isShown(layer: Layer): boolean {
+/** Whether the layer is shown, so its entities can be picked, snapped to and fitted in the view. */
+export function isShown(layer: Layer): boolean {
     return layer.visible && !layer.frozen
 }
 
