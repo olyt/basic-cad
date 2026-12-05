@@ -1,5 +1,6 @@
 import { createRenderer } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { drawCrosshair } from '../viewport/crosshair'
 import { drawGrid } from '../viewport/grid'
 import {
     INITIAL_CAMERA,
@@ -10,6 +11,7 @@ import {
 import DrawingViewport from './DrawingViewport.vue'
 
 vi.mock('../viewport/grid', () => ({ drawGrid: vi.fn() }))
+vi.mock('../viewport/crosshair', () => ({ drawCrosshair: vi.fn() }))
 
 type Listener = (event: object) => void
 
@@ -18,10 +20,15 @@ function lastView(): View {
     return vi.mocked(drawGrid).mock.lastCall![1]
 }
 
-function mountCanvas(canvas: object) {
-    // Vue runs template refs and lifecycle hooks. Only the canvas needs a DOM implementation.
+/** Mounts the viewport on the fake drawing and overlay canvases, in template order. */
+function mountViewport(
+    { canvas, overlay }: { canvas: object; overlay: object },
+    onCursor = vi.fn(),
+) {
+    const canvases = [canvas, overlay]
+    // Vue runs template refs and lifecycle hooks. Only the canvases need a DOM implementation.
     const renderer = createRenderer<object, object>({
-        createElement: (tag) => (tag === 'canvas' ? canvas : {}),
+        createElement: (tag) => (tag === 'canvas' ? canvases.shift()! : {}),
         createText: () => ({}),
         createComment: () => ({}),
         insert: () => {},
@@ -32,7 +39,7 @@ function mountCanvas(canvas: object) {
         parentNode: () => null,
         nextSibling: () => null,
     })
-    const app = renderer.createApp(DrawingViewport)
+    const app = renderer.createApp(DrawingViewport, { onCursor })
 
     app.mount({})
 
@@ -48,6 +55,7 @@ function viewportBrowser() {
     const input = new Map<string, Set<Listener>>()
     const inputOptions = new Map<string, AddEventListenerOptions>()
     const context = { setTransform: vi.fn(), clearRect: vi.fn() }
+    const overlayContext = { setTransform: vi.fn(), clearRect: vi.fn() }
     const window = {
         devicePixelRatio: 2,
         requestAnimationFrame(callback: FrameRequestCallback) {
@@ -102,6 +110,13 @@ function viewportBrowser() {
         },
     }
 
+    const overlay = {
+        [Symbol.toStringTag]: 'HTMLCanvasElement',
+        width: 300,
+        height: 150,
+        getContext: (kind: string) => (kind === '2d' ? overlayContext : null),
+    }
+
     class TestResizeObserver {
         constructor(private readonly notify: () => void) {}
 
@@ -121,6 +136,8 @@ function viewportBrowser() {
     return {
         canvas,
         context,
+        overlay,
+        overlayContext,
         frames,
         observers,
         setSize(width: number, height: number) {
@@ -168,7 +185,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('drawing viewport lifecycle', () => {
     it('coalesces resizes, paints the latest size and stays idle between changes', () => {
         const browser = viewportBrowser()
-        const app = mountCanvas(browser.canvas)
+        const app = mountViewport(browser)
 
         browser.flushFrame()
         expect(browser.canvas).toMatchObject({ width: 440, height: 280 })
@@ -199,7 +216,7 @@ describe('drawing viewport lifecycle', () => {
 
     it('redraws a fractional layout resize even when the bitmap rounds to the same size', () => {
         const browser = viewportBrowser()
-        const app = mountCanvas(browser.canvas)
+        const app = mountViewport(browser)
 
         browser.flushFrame()
         browser.setSize(220.2, 140.1)
@@ -223,7 +240,7 @@ describe('drawing viewport lifecycle', () => {
 
     it('redraws when display density changes without a layout resize', () => {
         const browser = viewportBrowser()
-        const app = mountCanvas(browser.canvas)
+        const app = mountViewport(browser)
 
         browser.flushFrame()
         browser.setDensity(1.5)
@@ -240,7 +257,7 @@ describe('drawing viewport lifecycle', () => {
 
     it('zooms around the cursor in one redraw and keeps the page from scrolling', () => {
         const browser = viewportBrowser()
-        const app = mountCanvas(browser.canvas)
+        const app = mountViewport(browser)
         const preventDefault = vi.fn()
         const notch = { deltaMode: 0, deltaY: -100, clientX: 70, clientY: 50 }
         const anchor = { x: 60, y: 30 }
@@ -272,7 +289,7 @@ describe('drawing viewport lifecycle', () => {
 
     it('pans only while the middle button drags', () => {
         const browser = viewportBrowser()
-        const app = mountCanvas(browser.canvas)
+        const app = mountViewport(browser)
         const press = (button: number, [clientX, clientY]: number[]) =>
             browser.dispatch('pointerdown', {
                 button,
@@ -294,8 +311,9 @@ describe('drawing viewport lifecycle', () => {
 
         press(0, [100, 60])
         move(1, [130, 40])
+        browser.flushFrame()
         expect(browser.canvas.setPointerCapture).not.toHaveBeenCalled()
-        expect(browser.frames.size).toBe(0)
+        expect(drawGrid).toHaveBeenCalledTimes(1)
 
         press(1, [100, 60])
         expect(browser.canvas.setPointerCapture).toHaveBeenCalledWith(1)
@@ -310,8 +328,43 @@ describe('drawing viewport lifecycle', () => {
         press(1, [0, 0])
         browser.dispatch('pointerup', { pointerId: 1 })
         move(4, [50, 50])
-        expect(browser.frames.size).toBe(0)
+        browser.flushFrame()
         expect(drawGrid).toHaveBeenCalledTimes(2)
+        app.unmount()
+    })
+
+    it('moves the crosshair on the overlay only and reports the exact world point under it', () => {
+        const browser = viewportBrowser()
+        const onCursor = vi.fn()
+        const app = mountViewport(browser, onCursor)
+        const hover = (clientX: number, clientY: number) =>
+            browser.dispatch('pointermove', { pointerId: 1, clientX, clientY })
+
+        browser.flushFrame()
+        expect(browser.overlay).toMatchObject({ width: 440, height: 280 })
+        hover(70.25, 50.5)
+        hover(80.125, 60.5)
+        browser.flushFrame()
+        expect(drawGrid).toHaveBeenCalledTimes(1)
+        expect(drawCrosshair).toHaveBeenCalledTimes(1)
+        expect(drawCrosshair).toHaveBeenLastCalledWith(browser.overlayContext, {
+            point: { x: 70.125, y: 40.5 },
+            width: 220,
+            height: 140,
+        })
+        expect(onCursor).toHaveBeenCalledTimes(1)
+        expect(onCursor).toHaveBeenLastCalledWith({ x: -39.875, y: 29.5 })
+        browser.setDensity(1)
+        browser.flushFrame()
+        expect(drawCrosshair).toHaveBeenCalledTimes(2)
+        expect(onCursor).toHaveBeenCalledTimes(1)
+
+        browser.dispatch('pointerleave', {})
+        browser.flushFrame()
+        expect(browser.overlayContext.clearRect).toHaveBeenCalledTimes(4)
+        expect(drawCrosshair).toHaveBeenCalledTimes(2)
+        expect(drawGrid).toHaveBeenCalledTimes(2)
+        expect(onCursor).toHaveBeenCalledTimes(1)
         app.unmount()
     })
 
@@ -319,11 +372,11 @@ describe('drawing viewport lifecycle', () => {
         const browser = viewportBrowser()
 
         for (let cycle = 0; cycle < 20; cycle++) {
-            const app = mountCanvas(browser.canvas)
+            const app = mountViewport(browser)
 
             expect(browser.observers.size).toBe(1)
             expect(browser.listenerCount()).toBe(1)
-            expect(browser.inputCount()).toBe(5)
+            expect(browser.inputCount()).toBe(6)
 
             if (cycle % 2 === 0) {
                 browser.flushFrame()

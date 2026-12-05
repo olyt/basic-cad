@@ -10,8 +10,8 @@ interface LineRun {
     readonly length: number
 }
 
-// A one-CSS-pixel line covers whole backing pixels even at fractional display scales.
-function linePlacement(size: number, backingSize: number) {
+/** Width and edge for a one-CSS-pixel line that covers whole backing pixels, even at fractional display scales. */
+export function linePlacement(size: number, backingSize: number) {
     const scale = backingSize / size
     const pixels = Math.max(1, Math.round(scale))
 
