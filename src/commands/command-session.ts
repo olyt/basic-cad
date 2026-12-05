@@ -1,4 +1,9 @@
-import { commitHistory, type DocumentHistory } from '../document/history'
+import {
+    commitHistory,
+    redoHistory,
+    undoHistory,
+    type DocumentHistory,
+} from '../document/history'
 import { allocateId, type IdState } from '../document/id'
 import { type Entity } from '../document/schema'
 import {
@@ -126,6 +131,30 @@ export function sendInput(
     }
 
     return finishCommand(session, outcome.changes)
+}
+
+/** Whether Undo has a step to take back; it waits while a command runs. */
+export function canUndo({ active, history }: CommandSession): boolean {
+    return active === undefined && history.undoStack.length > 0
+}
+
+/** Whether Redo has an undone step to bring back; it waits while a command runs. */
+export function canRedo({ active, history }: CommandSession): boolean {
+    return active === undefined && history.redoStack.length > 0
+}
+
+/** Takes back the last undo step, if Undo is available. */
+export function undoSession(session: CommandSession): CommandSession {
+    const { history, ids } = session
+
+    return canUndo(session) ? { history: undoHistory(history), ids } : session
+}
+
+/** Brings back the last undone step, if Redo is available. */
+export function redoSession(session: CommandSession): CommandSession {
+    const { history, ids } = session
+
+    return canRedo(session) ? { history: redoHistory(history), ids } : session
 }
 
 /** The running step's prompt, or the idle prompt. */

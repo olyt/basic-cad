@@ -18,12 +18,16 @@ import {
     type NewEntity,
 } from './command'
 import {
+    canRedo,
+    canUndo,
     commandPrompt,
     createCommandSession,
     escapeCommand,
     IDLE_PROMPT,
+    redoSession,
     sendInput,
     startCommand,
+    undoSession,
     type CommandSession,
 } from './command-session'
 
@@ -252,8 +256,7 @@ describe('command session', () => {
                 enter,
             ])
         const first = draw(session())
-        const undone = { ...first, history: undoHistory(first.history) }
-        const second = draw(undone)
+        const second = draw(undoSession(first))
         const ids = (from: CommandSession) =>
             from.history.document.entities.map(({ id }) => id)
 
@@ -262,6 +265,47 @@ describe('command session', () => {
         expect(ids(second)).toEqual(['entity:commands:4', 'entity:commands:5'])
         expect(second.ids.nextSequence).toBe(6)
         expect(escapeCommand(startCommand(first, segments)).ids).toBe(first.ids)
+    })
+
+    it('undoes and redoes whole commands only while no command runs', () => {
+        const start = session()
+        const drawn = send(startCommand(start, segments), [
+            point(0, 0),
+            point(5, 0),
+            point(5, 5),
+            enter,
+        ])
+        const undone = undoSession(drawn)
+        const redone = redoSession(undone)
+        const running = startCommand(undone, segments)
+
+        expect([canUndo(start), canRedo(start)]).toEqual([false, false])
+        expect(undoSession(start)).toBe(start)
+        expect(redoSession(start)).toBe(start)
+        expect([canUndo(drawn), canRedo(drawn)]).toEqual([true, false])
+        expect(undone.history.document).toEqual(start.history.document)
+        expect([canUndo(undone), canRedo(undone)]).toEqual([false, true])
+        expect(redone.history.document).toEqual(drawn.history.document)
+        expect([canUndo(redone), canRedo(redone)]).toEqual([true, false])
+        expect(undone.ids).toBe(drawn.ids)
+        expect([canUndo(running), canRedo(running)]).toEqual([false, false])
+        expect(redoSession(running)).toBe(running)
+        expect(undoSession(startCommand(drawn, segments)).history).toBe(
+            drawn.history,
+        )
+    })
+
+    it('clears the message when it undoes', () => {
+        const refused = {
+            ...send(startCommand(session(), segments), [
+                point(0, 0),
+                point(5, 0),
+                enter,
+            ]),
+            message: 'Earlier refusal.',
+        }
+
+        expect(undoSession(refused).message).toBeUndefined()
     })
 
     it('ends the command with a message when the document refuses its changes', () => {

@@ -16,8 +16,10 @@ function nodesUnder(root: TestNode): TestNode[] {
 }
 
 /** Mounts the toolbar on a plain node tree that records element props. */
-function mountToolbar(onStart = vi.fn()) {
+function mountToolbar() {
     const active = shallowRef<Command>()
+    const history = shallowRef({ canUndo: false, canRedo: false })
+    const events = { onStart: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn() }
     const root: TestNode = { tag: 'root', props: {}, children: [] }
     const renderer = createRenderer<TestNode, TestNode>({
         createElement: (tag) => ({ tag, props: {}, children: [] }),
@@ -35,34 +37,63 @@ function mountToolbar(onStart = vi.fn()) {
         nextSibling: () => null,
     })
     const app = renderer.createApp(() =>
-        h(CommandToolbar, { active: active.value, onStart }),
+        h(CommandToolbar, {
+            active: active.value,
+            ...history.value,
+            ...events,
+        }),
     )
 
     app.mount(root)
 
-    const buttons = () => nodesUnder(root).filter(({ tag }) => tag === 'button')
+    /** The toolbar's button with this accessible name. */
+    const button = (name: string) =>
+        nodesUnder(root).find(
+            ({ tag, props }) =>
+                tag === 'button' && props['aria-label'] === name,
+        )!
+    /** Clicks the toolbar's button with this accessible name. */
+    const click = (name: string) => (button(name).props.onClick as () => void)()
 
-    return { app, active, root, buttons }
+    return { app, active, history, events, root, button, click }
+}
+
+/** The tags inside a node, depth first. */
+function tagsUnder(node: TestNode): string[] {
+    return nodesUnder(node).map(({ tag }) => tag)
 }
 
 describe('command toolbar', () => {
-    it('shows a Line button with its icon, name and alias', () => {
-        const { app, root, buttons } = mountToolbar()
-        const [line] = buttons()
-        const toolbar = nodesUnder(root).find(({ tag }) => tag === 'div')
+    it('shows Undo and Redo, a divider, then the Line button, each with an icon', () => {
+        const { app, root, button } = mountToolbar()
+        const toolbar = nodesUnder(root).find(({ tag }) => tag === 'div')!
 
-        expect(toolbar?.props).toMatchObject({
+        expect(toolbar.props).toMatchObject({
             role: 'toolbar',
             'aria-label': 'Tools',
         })
-        expect(buttons()).toHaveLength(1)
-        expect(line?.props).toMatchObject({
+
+        const order = toolbar.children
+            .filter(({ tag }) => tag !== '#text')
+            .map(({ tag, props }) => props['aria-label'] ?? tag)
+
+        expect(order).toEqual(['Undo', 'Redo', 'span', 'Line'])
+        expect(button('Undo').props).toMatchObject({
             type: 'button',
-            'aria-label': 'Line',
+            title: 'Undo (Ctrl/Cmd+Z)',
+        })
+        expect(button('Redo').props).toMatchObject({
+            type: 'button',
+            title: 'Redo (Ctrl/Cmd+Shift+Z)',
+        })
+        expect(button('Line').props).toMatchObject({
+            type: 'button',
             title: 'Line (L)',
             'aria-pressed': false,
         })
-        expect(nodesUnder(line!).map(({ tag }) => tag)).toEqual([
+        expect(tagsUnder(button('Undo'))).toEqual(['svg', 'path', 'path'])
+        expect(tagsUnder(button('Redo'))).toEqual(['svg', 'path', 'path'])
+        expect(tagsUnder(button('Line'))).toEqual([
             'svg',
             'path',
             'circle',
@@ -72,16 +103,37 @@ describe('command toolbar', () => {
     })
 
     it('starts the command on click and shows it pressed while it runs', async () => {
-        const onStart = vi.fn()
-        const { app, active, buttons } = mountToolbar(onStart)
-        const click = buttons()[0]!.props.onClick as () => void
+        const { app, active, events, button, click } = mountToolbar()
 
-        click()
-        expect(onStart).toHaveBeenCalledWith(lineCommand)
+        click('Line')
+        expect(events.onStart).toHaveBeenCalledWith(lineCommand)
 
         active.value = lineCommand
         await nextTick()
-        expect(buttons()[0]!.props['aria-pressed']).toBe(true)
+        expect(button('Line').props['aria-pressed']).toBe(true)
+        app.unmount()
+    })
+
+    it('disables Undo and Redo when there is nothing to take back or bring back', async () => {
+        const { app, history, events, button, click } = mountToolbar()
+
+        expect(button('Undo').props.disabled).toBe(true)
+        expect(button('Redo').props.disabled).toBe(true)
+
+        history.value = { canUndo: true, canRedo: false }
+        await nextTick()
+        expect(button('Undo').props.disabled).toBe(false)
+        expect(button('Redo').props.disabled).toBe(true)
+
+        history.value = { canUndo: false, canRedo: true }
+        await nextTick()
+        expect(button('Undo').props.disabled).toBe(true)
+        expect(button('Redo').props.disabled).toBe(false)
+
+        click('Undo')
+        click('Redo')
+        expect(events.onUndo).toHaveBeenCalledTimes(1)
+        expect(events.onRedo).toHaveBeenCalledTimes(1)
         app.unmount()
     })
 })

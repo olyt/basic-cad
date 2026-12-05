@@ -1,14 +1,41 @@
 <script setup lang="ts">
 import { type Command } from '../commands/command'
+import RedoIcon from './icons/RedoIcon.vue'
+import UndoIcon from './icons/UndoIcon.vue'
 import { TOOLS } from './tools'
 
-defineProps<{ active?: Command }>()
+defineProps<{ active?: Command; canUndo: boolean; canRedo: boolean }>()
 
-const emit = defineEmits<{ start: [command: Command] }>()
+const emit = defineEmits<{
+    start: [command: Command]
+    undo: []
+    redo: []
+}>()
 </script>
 
 <template>
     <div class="toolbar" role="toolbar" aria-label="Tools">
+        <button
+            type="button"
+            class="tool"
+            aria-label="Undo"
+            title="Undo (Ctrl/Cmd+Z)"
+            :disabled="!canUndo"
+            @click="emit('undo')"
+        >
+            <UndoIcon />
+        </button>
+        <button
+            type="button"
+            class="tool"
+            aria-label="Redo"
+            title="Redo (Ctrl/Cmd+Shift+Z)"
+            :disabled="!canRedo"
+            @click="emit('redo')"
+        >
+            <RedoIcon />
+        </button>
+        <span class="divider" aria-hidden="true"></span>
         <button
             v-for="{ command, icon } in TOOLS"
             :key="command.name"
@@ -44,13 +71,23 @@ const emit = defineEmits<{ start: [command: Command] }>()
     background: none;
 }
 
-.tool:hover {
+.tool:hover:enabled {
     background: #2a3643;
+}
+
+.tool:disabled {
+    opacity: 0.35;
 }
 
 .tool[aria-pressed='true'] {
     border-color: #4d6a88;
     background: #2c4258;
+}
+
+.divider {
+    width: 1px;
+    margin: 4px;
+    background: #33404e;
 }
 
 .tool:focus-visible {
