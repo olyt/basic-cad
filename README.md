@@ -35,9 +35,9 @@ Open the local URL printed by Vite. The server binds to `127.0.0.1`.
 | `npm run test:e2e`       | Run the Playwright browser tests against the dev server                        |
 
 Browser tests need Playwright's Chromium; install it once with
-`npx playwright install chromium`. See [browser tests](docs/testing/browser-tests.md).
+`npx playwright install chromium`.
 
 Pushes to `main` publish the app on GitHub Pages once checks and tests pass;
-see [GitHub Pages](docs/deploy/github-pages.md).
+see [GitHub Pages](https://olyt.github.io/basic-cad/).
 
 The three DXF commands use a pinned development-only Python environment; follow
