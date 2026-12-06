@@ -4,6 +4,8 @@ import { configDefaults, defineConfig } from 'vitest/config'
 const uiTests = 'src/ui/**/*.test.ts'
 
 export default defineConfig({
+    // Relative, so the build loads its files from any GitHub Pages path.
+    base: './',
     plugins: [vue()],
     test: {
         environment: 'node',
