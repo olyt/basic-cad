@@ -32,5 +32,9 @@ Open the local URL printed by Vite. The server binds to `127.0.0.1`.
 | `npm run fixtures:dxf`   | Regenerate the ezdxf fixtures; `-- --check` verifies                           |
 | `npm run test:dxf-check` | Run the DXF checker and fixture tests                                          |
 | `npm run test:interop`   | Re-export every fixture and check it with `dxf:check` and its expected results |
+| `npm run test:e2e`       | Run the Playwright browser tests against the dev server                        |
+
+Browser tests need Playwright's Chromium; install it once with
+`npx playwright install chromium`. See [browser tests](docs/testing/browser-tests.md).
 
 The three DXF commands use a pinned development-only Python environment; follow

@@ -18,6 +18,7 @@ import {
     sessionScene,
 } from './ui/editor-session'
 import StatusBar from './ui/StatusBar.vue'
+import { exposeTestHook } from './ui/test-hook'
 import { type WorldPick } from './viewport/hit-test'
 
 const cursor = shallowRef<Vector2>()
@@ -25,6 +26,8 @@ const session = shallowRef(createEditorSession())
 const scene = computed(() => sessionScene(session.value))
 const viewport =
     useTemplateRef<InstanceType<typeof DrawingViewport>>('viewport')
+
+exposeTestHook({ drawing: () => session.value.history.document })
 
 /** Starts a command from the toolbar. */
 function start(command: Command): void {
