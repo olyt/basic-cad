@@ -1,7 +1,7 @@
 import { type DrawingDocument } from '../document/schema'
 import { curveBounds, type BoundingBox } from '../geometry/bounds'
 import { type Curve } from '../geometry/curve'
-import { isShown } from './hit-test'
+import { shownLayerIds } from './hit-test'
 
 /** The smallest box holding both boxes. */
 function union(first: BoundingBox, second: BoundingBox): BoundingBox {
@@ -22,7 +22,7 @@ export function visibleExtents(
     document: DrawingDocument,
     extra: readonly Curve[],
 ): BoundingBox | undefined {
-    const shown = new Set(document.layers.filter(isShown).map(({ id }) => id))
+    const shown = shownLayerIds(document)
     const drawn = document.entities
         .filter(({ layerId }) => shown.has(layerId))
         .map(({ geometry }) => geometry)

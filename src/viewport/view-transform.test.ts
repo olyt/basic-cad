@@ -5,6 +5,7 @@ import {
     fitBounds,
     panBy,
     screenToWorld,
+    viewBounds,
     worldToScreen,
     zoomAt,
     type View,
@@ -171,5 +172,25 @@ describe('fitting a box in the view', () => {
         expect(
             fitBounds({ width: 20, height: 30 }, { bounds, margin }).scale,
         ).toBe(0.5)
+    })
+})
+
+describe('the box a view shows', () => {
+    it('spans the screen, y up, grown by the margin in pixels', () => {
+        const view = {
+            center: { x: 10, y: -5 },
+            scale: 4,
+            width: 200,
+            height: 100,
+        }
+
+        expect(viewBounds(view, 0)).toEqual({
+            min: { x: -15, y: -17.5 },
+            max: { x: 35, y: 7.5 },
+        })
+        expect(viewBounds(view, 8)).toEqual({
+            min: { x: -17, y: -19.5 },
+            max: { x: 37, y: 9.5 },
+        })
     })
 })

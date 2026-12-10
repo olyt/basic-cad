@@ -92,3 +92,11 @@ export function fitBounds(size: ViewportSize, { bounds, margin }: Fit): Camera {
 
     return { center, scale: clampScale(fit) }
 }
+
+/** The world box a view shows, grown by a margin in pixels on each side. */
+export function viewBounds(view: View, margin: number): BoundingBox {
+    return {
+        min: screenToWorld(view, { x: -margin, y: view.height + margin }),
+        max: screenToWorld(view, { x: view.width + margin, y: -margin }),
+    }
+}

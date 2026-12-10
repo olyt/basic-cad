@@ -2,7 +2,7 @@ import { type BoundingBox } from '../geometry/bounds'
 import { type Curve } from '../geometry/curve'
 import { distance, subtract, type Vector2 } from '../geometry/vector'
 import { drawCrosshair } from './crosshair'
-import { drawCurves } from './curves'
+import { drawCurves, drawInkedCurves, type InkedCurve } from './curves'
 import { drawGrid } from './grid'
 import { type WorldPick } from './hit-test'
 import { drawSnapMarker } from './snap-marker'
@@ -15,6 +15,7 @@ import {
     zoomAt,
     type Camera,
     type View,
+    viewBounds,
     type ViewportSize,
 } from './view-transform'
 
@@ -23,9 +24,10 @@ const MIDDLE_BUTTON = 1
 const MIDDLE_BUTTON_MASK = 4
 const WHEEL_LINE_PIXELS = 16
 const WHEEL_NOTCH = { pixels: 100, zoom: 1.2 }
-const DRAWING_COLOR = '#f2f6fa'
 const PREVIEW_COLOR = '#7fb4e6'
 const SELECTION = { color: '#5aa7ff', width: 3 }
+// Strokes reach past their curves, so curves just outside the view can still show.
+const VIEW_MARGIN_PIXELS = SELECTION.width
 const PICK_TOLERANCE_PIXELS = 5
 const SNAP_TOLERANCE_PIXELS = 10
 const EXTENTS_MARGIN_PIXELS = 24
@@ -37,10 +39,15 @@ export interface ViewportLayers {
     readonly overlay: HTMLCanvasElement
 }
 
-/** What the viewport draws: the drawing's curves, the selected ones highlighted over them, and the preview that follows the pointer's world position. `snap` gives the exact point a pick near the pointer snaps to, if any; `extents` gives the box around everything visible, if anything is. */
-export interface Scene {
-    readonly curves: readonly Curve[]
+/** What the drawing layer shows of a world box: the curves in their colors, and the selected ones to highlight over them. */
+export interface SceneContent {
+    readonly curves: readonly InkedCurve[]
     readonly selected: readonly Curve[]
+}
+
+/** What the viewport draws: the content in view, and the preview that follows the pointer's world position. `snap` gives the exact point a pick near the pointer snaps to, if any; `extents` gives the box around everything visible, if anything is. */
+export interface Scene {
+    readonly content: (bounds: BoundingBox) => SceneContent
     readonly preview: (pointer: Vector2) => readonly Curve[]
     readonly snap: (pick: WorldPick) => Vector2 | undefined
     readonly extents: () => BoundingBox | undefined
@@ -53,8 +60,7 @@ export interface ViewportHandlers {
 }
 
 const EMPTY_SCENE: Scene = {
-    curves: [],
-    selected: [],
+    content: () => ({ curves: [], selected: [] }),
     preview: () => [],
     snap: () => undefined,
     extents: () => undefined,
@@ -401,7 +407,7 @@ export class ViewportEngine {
         this.reportCursor(viewThrough(this.camera, size))
     }
 
-    /** Redraws the grid, the axes and the drawing's curves, with the selected ones highlighted. */
+    /** Redraws the grid, the axes and the drawing's curves in view, with the selected ones highlighted. */
     private drawDrawing(size: LayerSize, frame: Frame): void {
         const context = clearedLayer(this.canvas, size)
 
@@ -412,16 +418,15 @@ export class ViewportEngine {
         }
 
         const view = viewThrough(frame.camera, size)
+        const { curves, selected } = frame.scene.content(
+            viewBounds(view, VIEW_MARGIN_PIXELS),
+        )
 
         drawGrid(context, view)
+        drawInkedCurves(context, { view, curves })
         drawCurves(context, {
             view,
-            curves: frame.scene.curves,
-            color: DRAWING_COLOR,
-        })
-        drawCurves(context, {
-            view,
-            curves: frame.scene.selected,
+            curves: selected,
             ...SELECTION,
         })
     }

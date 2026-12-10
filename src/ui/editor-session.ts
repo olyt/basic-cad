@@ -7,7 +7,7 @@ import {
 import { createEmptyDocument } from '../document/document'
 import { createHistory } from '../document/history'
 import { createIdState } from '../document/id'
-import { type Curve } from '../geometry/curve'
+import { drawingContent } from '../viewport/drawing-content'
 import { visibleExtents } from '../viewport/extents'
 import { pickEntity, type WorldPick } from '../viewport/hit-test'
 import { snapToEndpoint } from '../viewport/snap'
@@ -33,26 +33,20 @@ export function createEditorSession(
     return createCommandSession(history, nextIdState)
 }
 
-/** The curves of the selected entities. */
-function selectedCurves({ history, selection }: CommandSession): Curve[] {
-    const selected = new Set(selection)
-
-    return history.document.entities
-        .filter(({ id }) => selected.has(id))
-        .map(({ geometry }) => geometry)
-}
-
-/** The drawing's curves with what the running command keeps, the selected curves, the command's preview, snapping to endpoints while a command asks for a point, and the extents of what is visible. */
+/** The drawing in view with what the running command keeps and the selection, the command's preview, snapping to endpoints while a command asks for a point, and the extents of what is visible. */
 export function sessionScene(session: CommandSession): Scene {
-    const { history, active } = session
+    const { history, active, selection } = session
     const keptEntities = active?.step.kept?.entities?.creates ?? []
     const kept = keptEntities.map(({ geometry }) => geometry)
-    const drawn = history.document.entities.map(({ geometry }) => geometry)
     const targets = { document: history.document, extra: kept }
 
     return {
-        curves: [...drawn, ...kept],
-        selected: selectedCurves(session),
+        content: (bounds) =>
+            drawingContent(history.document, {
+                bounds,
+                drafts: keptEntities,
+                selection,
+            }),
         preview: (pointer) => active?.step.preview?.(pointer) ?? [],
         snap: (pick) =>
             active === undefined ? undefined : snapToEndpoint(targets, pick),

@@ -14,6 +14,10 @@ import {
     sessionScene,
 } from './editor-session'
 
+// Color 7, which BYLAYER on layer 0 gives.
+const INK = '#f2f6fa'
+const AROUND_ORIGIN = { min: { x: -50, y: -50 }, max: { x: 50, y: 50 } }
+
 /** Point input at (x, y). */
 function point(x: number, y: number): CommandInput {
     return { kind: 'point', point: { x, y } }
@@ -62,15 +66,16 @@ describe('editor session', () => {
         )
         const scene = sessionScene(running)
 
-        expect(scene.curves).toEqual([
-            createLine({ x: 0, y: 0 }, { x: 5, y: 0 }),
-            createLine({ x: 5, y: 0 }, { x: 5, y: 5 }),
+        expect(scene.content(AROUND_ORIGIN).curves).toEqual([
+            { curve: createLine({ x: 0, y: 0 }, { x: 5, y: 0 }), color: INK },
+            { curve: createLine({ x: 5, y: 0 }, { x: 5, y: 5 }), color: INK },
         ])
         expect(scene.preview({ x: 9, y: 9 })).toEqual([
             { type: 'line', start: { x: 5, y: 5 }, end: { x: 9, y: 9 } },
         ])
         expect(sessionScene(committed).preview({ x: 9, y: 9 })).toEqual([])
     })
+
     it('highlights the selected entities', () => {
         const committed = sendInput(
             drawing([point(0, 0), point(5, 0), point(5, 5)]),
@@ -78,9 +83,13 @@ describe('editor session', () => {
         )
         const [, second] = committed.history.document.entities
 
-        expect(sessionScene(committed).selected).toEqual([])
+        expect(sessionScene(committed).content(AROUND_ORIGIN).selected).toEqual(
+            [],
+        )
         expect(
-            sessionScene(selectEntities(committed, [second!.id])).selected,
+            sessionScene(selectEntities(committed, [second!.id])).content(
+                AROUND_ORIGIN,
+            ).selected,
         ).toEqual([createLine({ x: 5, y: 0 }, { x: 5, y: 5 })])
     })
 

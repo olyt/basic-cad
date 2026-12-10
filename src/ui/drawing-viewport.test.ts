@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLine, type Curve } from '../geometry/curve'
 import { type Vector2 } from '../geometry/vector'
 import { drawCrosshair } from '../viewport/crosshair'
-import { drawCurves } from '../viewport/curves'
+import {
+    drawCurves,
+    drawInkedCurves,
+    type InkedCurve,
+} from '../viewport/curves'
 import { drawGrid } from '../viewport/grid'
 import { drawSnapMarker } from '../viewport/snap-marker'
 import {
@@ -12,12 +16,15 @@ import {
     worldToScreen,
     type View,
 } from '../viewport/view-transform'
-import { type Scene } from '../viewport/viewport-engine'
+import { type Scene, type SceneContent } from '../viewport/viewport-engine'
 import DrawingViewport from './DrawingViewport.vue'
 
 vi.mock('../viewport/grid', () => ({ drawGrid: vi.fn() }))
 vi.mock('../viewport/crosshair', () => ({ drawCrosshair: vi.fn() }))
-vi.mock('../viewport/curves', () => ({ drawCurves: vi.fn() }))
+vi.mock('../viewport/curves', () => ({
+    drawCurves: vi.fn(),
+    drawInkedCurves: vi.fn(),
+}))
 vi.mock('../viewport/snap-marker', () => ({ drawSnapMarker: vi.fn() }))
 
 type Listener = (event: object) => void
@@ -32,8 +39,7 @@ interface ExposedViewport {
 }
 
 const emptyScene: Scene = {
-    curves: [],
-    selected: [],
+    content: () => ({ curves: [], selected: [] }),
     preview: () => [],
     snap: () => undefined,
     extents: () => undefined,
@@ -438,29 +444,36 @@ describe('drawing viewport lifecycle', () => {
         app.unmount()
     })
 
-    it('draws the scene curves under the grid, the selected ones over them, and the preview at the pointer on the overlay', async () => {
+    it('draws the scene content in view under the grid, the selected curves over it, and the preview at the pointer on the overlay', async () => {
         const browser = viewportBrowser()
-        const committed: Curve[] = [createLine({ x: 0, y: 0 }, { x: 5, y: 5 })]
+        const committed: InkedCurve[] = [
+            {
+                curve: createLine({ x: 0, y: 0 }, { x: 5, y: 5 }),
+                color: '#ff0000',
+            },
+        ]
         const preview = vi.fn((pointer: Vector2): readonly Curve[] => [
             createLine({ x: 0, y: 0 }, pointer),
         ])
-        const selected = [committed[0]!]
-        const scene = shallowRef<Scene>({
-            ...emptyScene,
+        const selected = [committed[0]!.curve]
+        const content = vi.fn((): SceneContent => ({
             curves: committed,
             selected,
-            preview,
-        })
+        }))
+        const scene = shallowRef<Scene>({ ...emptyScene, content, preview })
         const app = mountViewport(browser, { scene })
 
         browser.flushFrame()
-        expect(drawCurves).toHaveBeenCalledTimes(2)
-        expect(drawCurves).toHaveBeenNthCalledWith(1, browser.context, {
-            view: lastView(),
-            curves: committed,
-            color: '#f2f6fa',
+        // The 220 × 140 view at 1 pixel per unit, grown by 3 pixels.
+        expect(content).toHaveBeenCalledExactlyOnceWith({
+            min: { x: -113, y: -73 },
+            max: { x: 113, y: 73 },
         })
-        expect(drawCurves).toHaveBeenLastCalledWith(browser.context, {
+        expect(drawInkedCurves).toHaveBeenCalledExactlyOnceWith(
+            browser.context,
+            { view: lastView(), curves: committed },
+        )
+        expect(drawCurves).toHaveBeenCalledExactlyOnceWith(browser.context, {
             view: lastView(),
             curves: selected,
             color: '#5aa7ff',
@@ -474,6 +487,7 @@ describe('drawing viewport lifecycle', () => {
         })
         browser.flushFrame()
         expect(drawGrid).toHaveBeenCalledTimes(1)
+        expect(content).toHaveBeenCalledTimes(1)
         expect(preview).toHaveBeenLastCalledWith({ x: 0, y: 30 })
         expect(drawCurves).toHaveBeenLastCalledWith(browser.overlayContext, {
             view: lastView(),
@@ -481,19 +495,24 @@ describe('drawing viewport lifecycle', () => {
             color: expect.any(String),
         })
 
-        const next: Curve[] = [
+        const next: InkedCurve[] = [
             ...committed,
-            createLine({ x: 5, y: 5 }, { x: 9, y: 1 }),
+            {
+                curve: createLine({ x: 5, y: 5 }, { x: 9, y: 1 }),
+                color: '#00ff00',
+            },
         ]
 
-        scene.value = { ...emptyScene, curves: next }
+        scene.value = {
+            ...emptyScene,
+            content: () => ({ curves: next, selected: [] }),
+        }
         await nextTick()
         browser.flushFrame()
         expect(drawGrid).toHaveBeenCalledTimes(2)
-        expect(drawCurves).toHaveBeenCalledWith(browser.context, {
+        expect(drawInkedCurves).toHaveBeenLastCalledWith(browser.context, {
             view: lastView(),
             curves: next,
-            color: expect.any(String),
         })
         expect(drawCurves).toHaveBeenLastCalledWith(browser.overlayContext, {
             view: lastView(),

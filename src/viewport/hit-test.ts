@@ -1,4 +1,4 @@
-import { type EntityId } from '../document/id'
+import { type EntityId, type LayerId } from '../document/id'
 import {
     type DrawingDocument,
     type Entity,
@@ -32,7 +32,7 @@ export interface Nearness<Item> {
 
 const pickModels = new WeakMap<DrawingDocument, PickModel>()
 
-/** The document's pick model, built on its first pick. */
+/** The document's pick model, built on its first use. */
 function pickModel(document: DrawingDocument): PickModel {
     const built = pickModels.get(document)
 
@@ -52,7 +52,7 @@ function pickModel(document: DrawingDocument): PickModel {
     return model
 }
 
-/** Whether the layer is shown, so its entities can be picked, snapped to and fitted in the view. */
+/** Whether the layer is shown, so its entities are drawn and can be picked, snapped to and fitted in the view. */
 export function isShown(layer: Layer): boolean {
     return layer.visible && !layer.frozen
 }
@@ -65,18 +65,31 @@ function pickBox({ point, tolerance }: WorldPick): BoundingBox {
     }
 }
 
+/** The IDs of the shown layers. */
+export function shownLayerIds(document: DrawingDocument): Set<LayerId> {
+    return new Set(document.layers.filter(isShown).map(({ id }) => id))
+}
+
+/** The entities on shown layers whose bounds overlap the box, in drawing order, found through the spatial index. */
+export function shownEntitiesIn(
+    document: DrawingDocument,
+    box: BoundingBox,
+): Entity[] {
+    const { index, entities } = pickModel(document)
+    const shown = shownLayerIds(document)
+
+    return index
+        .query(box)
+        .flatMap((id) => entities.get(id) ?? [])
+        .filter(({ layerId }) => shown.has(layerId))
+}
+
 /** The entities whose bounds come within the tolerance of the pick point, on shown layers, in drawing order. */
 export function entitiesNear(
     document: DrawingDocument,
     pick: WorldPick,
 ): Entity[] {
-    const { index, entities } = pickModel(document)
-    const shown = new Set(document.layers.filter(isShown).map(({ id }) => id))
-
-    return index
-        .query(pickBox(pick))
-        .flatMap((id) => entities.get(id) ?? [])
-        .filter(({ layerId }) => shown.has(layerId))
+    return shownEntitiesIn(document, pickBox(pick))
 }
 
 /** The item nearest the pick point within the tolerance, if any; on a tie the first wins. */

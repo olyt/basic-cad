@@ -4,11 +4,13 @@ import { admitDocument } from '../document/document-admission'
 import { createIdState, parseId } from '../document/id'
 import { type Entity, type Layer } from '../document/schema'
 import {
+    createArc,
     createCircle,
     createLine,
     type Curve,
     type Line,
 } from '../geometry/curve'
+import { createPolyline } from '../geometry/polyline'
 import { type Vector2 } from '../geometry/vector'
 import { snapToEndpoint } from './snap'
 
@@ -62,6 +64,25 @@ const document = admitDocument({
             geometry: createCircle({ x: 40, y: 0 }, 2),
             layer: zero,
         }),
+        entity('bend', {
+            geometry: createArc({
+                center: { x: 60, y: 0 },
+                radius: 5,
+                startAngle: 0,
+                sweep: Math.PI / 2,
+            }),
+            layer: zero,
+        }),
+        entity('path', {
+            geometry: createPolyline(
+                {
+                    segments: [line([80, 0], [90, 0]), line([90, 0], [90, 10])],
+                    closed: false,
+                },
+                { distance: 1e-7 },
+            ),
+            layer: zero,
+        }),
     ],
 })
 const base = document.entities[0]!.geometry as Line
@@ -98,6 +119,26 @@ describe('endpoint snap', () => {
                 { point: { x: 0, y: 0 }, tolerance: 1 },
             ),
         ).toBeUndefined()
+    })
+
+    it('snaps to the ends of arcs and to every polyline vertex', () => {
+        const end = snapped({ x: 60.2, y: 5.1, tolerance: 1 })
+
+        expect(end!.x).toBeCloseTo(60, 12)
+        expect(end!.y).toBeCloseTo(5, 12)
+        expect(snapped({ x: 65.3, y: 0.2, tolerance: 1 })).toEqual({
+            x: 65,
+            y: 0,
+        })
+        expect(snapped({ x: 63.6, y: 3.6, tolerance: 1 })).toBeUndefined()
+        expect(snapped({ x: 90.4, y: 0.3, tolerance: 1 })).toEqual({
+            x: 90,
+            y: 0,
+        })
+        expect(snapped({ x: 90, y: 9.6, tolerance: 1 })).toEqual({
+            x: 90,
+            y: 10,
+        })
     })
 
     it('skips hidden and frozen layers but snaps to locked ones', () => {

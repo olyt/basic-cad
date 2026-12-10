@@ -1,6 +1,8 @@
 import { type DrawingDocument } from '../document/schema'
-import { type Curve } from '../geometry/curve'
+import { type Curve, type PolylineSegment } from '../geometry/curve'
+import { segmentEndpoints } from '../geometry/segment'
 import { distance, type Vector2 } from '../geometry/vector'
+import { segmentsOf } from './curves'
 import { entitiesNear, nearestWithin, type WorldPick } from './hit-test'
 
 /** What snapping searches: the drawing, and curves not in it yet, such as the running command's accepted segments. */
@@ -9,9 +11,20 @@ export interface SnapTargets {
     readonly extra: readonly Curve[]
 }
 
-/** A curve's endpoints: a line's start and end. Arcs and polylines join with CAD-090. */
-function endpoints(curve: Curve): readonly Vector2[] {
-    return curve.type === 'line' ? [curve.start, curve.end] : []
+/** Where a line or arc starts and ends; a line gives its stored points. */
+function segmentEnds(segment: PolylineSegment): Vector2[] {
+    if (segment.type === 'line') {
+        return [segment.start, segment.end]
+    }
+
+    const { start, end } = segmentEndpoints(segment)
+
+    return [start, end]
+}
+
+/** A curve's endpoints: where each of its lines and arcs starts and ends. A circle has none. */
+function endpoints(curve: Curve): Vector2[] {
+    return segmentsOf(curve).flatMap(segmentEnds)
 }
 
 /** The exact endpoint nearest the pick point within the tolerance, if any. On a tie the first wins, the drawing's curves before the extra ones. Hidden and frozen layers are not snapped to. */
