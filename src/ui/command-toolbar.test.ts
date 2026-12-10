@@ -21,6 +21,7 @@ function mountToolbar() {
     const active = shallowRef<Command>()
     const history = shallowRef({ canUndo: false, canRedo: false })
     const events = {
+        onNewDrawing: vi.fn(),
         onStart: vi.fn(),
         onUndo: vi.fn(),
         onRedo: vi.fn(),
@@ -70,7 +71,7 @@ function tagsUnder(node: TestNode): string[] {
 }
 
 describe('command toolbar', () => {
-    it('shows Undo and Redo, the Line and Erase buttons, and Zoom extents, split by dividers, each with an icon', () => {
+    it('shows New, Undo and Redo, the Line and Erase buttons, and Zoom extents, split by dividers, each with an icon', () => {
         const { app, root, button } = mountToolbar()
         const toolbar = nodesUnder(root).find(({ tag }) => tag === 'div')!
 
@@ -84,6 +85,8 @@ describe('command toolbar', () => {
             .map(({ tag, props }) => props['aria-label'] ?? tag)
 
         expect(order).toEqual([
+            'New',
+            'span',
             'Undo',
             'Redo',
             'span',
@@ -92,6 +95,10 @@ describe('command toolbar', () => {
             'span',
             'Zoom extents',
         ])
+        expect(button('New').props).toMatchObject({
+            type: 'button',
+            title: 'New drawing',
+        })
         expect(button('Undo').props).toMatchObject({
             type: 'button',
             title: 'Undo (Ctrl/Cmd+Z)',
@@ -110,6 +117,7 @@ describe('command toolbar', () => {
             title: 'Erase (E)',
             'aria-pressed': false,
         })
+        expect(tagsUnder(button('New'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Undo'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Redo'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Line'))).toEqual([
@@ -170,6 +178,14 @@ describe('command toolbar', () => {
         click('Redo')
         expect(events.onUndo).toHaveBeenCalledTimes(1)
         expect(events.onRedo).toHaveBeenCalledTimes(1)
+        app.unmount()
+    })
+
+    it('asks for a new drawing on click', () => {
+        const { app, events, click } = mountToolbar()
+
+        click('New')
+        expect(events.onNewDrawing).toHaveBeenCalledTimes(1)
         app.unmount()
     })
 

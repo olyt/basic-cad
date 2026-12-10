@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { type Command } from '../commands/command'
+import NewIcon from './icons/NewIcon.vue'
 import RedoIcon from './icons/RedoIcon.vue'
 import UndoIcon from './icons/UndoIcon.vue'
 import ZoomExtentsIcon from './icons/ZoomExtentsIcon.vue'
@@ -8,6 +9,7 @@ import { TOOLS } from './tools'
 defineProps<{ active?: Command; canUndo: boolean; canRedo: boolean }>()
 
 const emit = defineEmits<{
+    newDrawing: []
     start: [command: Command]
     undo: []
     redo: []
@@ -17,6 +19,16 @@ const emit = defineEmits<{
 
 <template>
     <div class="toolbar" role="toolbar" aria-label="Tools">
+        <button
+            type="button"
+            class="tool"
+            aria-label="New"
+            title="New drawing"
+            @click="emit('newDrawing')"
+        >
+            <NewIcon />
+        </button>
+        <span class="divider" aria-hidden="true"></span>
         <button
             type="button"
             class="tool"

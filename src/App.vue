@@ -19,15 +19,31 @@ import {
 } from './ui/editor-session'
 import StatusBar from './ui/StatusBar.vue'
 import { exposeTestHook } from './ui/test-hook'
+import {
+    hasUnsavedChanges,
+    startBaseline,
+    useUnsavedTitle,
+} from './ui/unsaved-changes'
 import { type WorldPick } from './viewport/hit-test'
 
 const cursor = shallowRef<Vector2>()
 const session = shallowRef(createEditorSession())
+const baseline = shallowRef(startBaseline(session.value.history.document))
+const unsaved = computed(() =>
+    hasUnsavedChanges(session.value.history.document, baseline.value),
+)
 const scene = computed(() => sessionScene(session.value))
 const viewport =
     useTemplateRef<InstanceType<typeof DrawingViewport>>('viewport')
 
 exposeTestHook({ drawing: () => session.value.history.document })
+useUnsavedTitle(() => unsaved.value)
+
+/** Replaces the drawing with a new, empty millimeter one. */
+function newDrawing(): void {
+    session.value = createEditorSession()
+    baseline.value = startBaseline(session.value.history.document)
+}
 
 /** Starts a command from the toolbar. */
 function start(command: Command): void {
@@ -63,6 +79,7 @@ function zoomExtents(): void {
         :active="session.active?.command"
         :can-undo="canUndo(session)"
         :can-redo="canRedo(session)"
+        @new-drawing="newDrawing"
         @start="start"
         @undo="undo"
         @redo="redo"
@@ -75,5 +92,5 @@ function zoomExtents(): void {
         @pick="pick"
     />
     <CommandLine :session="session" @change="session = $event" />
-    <StatusBar :cursor="cursor" />
+    <StatusBar :cursor="cursor" :unsaved="unsaved" />
 </template>

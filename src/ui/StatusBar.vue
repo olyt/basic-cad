@@ -2,7 +2,7 @@
 import { type Vector2 } from '../geometry/vector'
 import { DISPLAY_PRECISION, formatPoint } from './coordinate-format'
 
-defineProps<{ cursor?: Vector2 }>()
+defineProps<{ cursor?: Vector2; unsaved: boolean }>()
 </script>
 
 <template>
@@ -14,11 +14,13 @@ defineProps<{ cursor?: Vector2 }>()
         >
             {{ formatPoint(cursor, DISPLAY_PRECISION) }}
         </output>
+        <span v-if="unsaved" class="unsaved">Unsaved changes</span>
     </footer>
 </template>
 
 <style scoped>
 .status-bar {
+    display: flex;
     min-height: 20px;
     padding: 4px 16px;
     border-top: 1px solid #33404e;
@@ -28,5 +30,10 @@ defineProps<{ cursor?: Vector2 }>()
 
 .cursor-coordinates {
     font-variant-numeric: tabular-nums;
+}
+
+.unsaved {
+    margin-left: auto;
+    color: #e8b36a;
 }
 </style>
