@@ -35,19 +35,19 @@ onMounted(() => dialog.value?.showModal())
             <button
                 type="button"
                 class="action"
-                :autofocus="!report.canOpen"
+                :autofocus="!report.action"
                 @click="emit('cancel')"
             >
-                {{ report.canOpen ? 'Cancel' : 'Close' }}
+                {{ report.action ? 'Cancel' : 'Close' }}
             </button>
             <button
-                v-if="report.canOpen"
+                v-if="report.action"
                 type="button"
                 class="action primary"
                 autofocus
                 @click="emit('open')"
             >
-                {{ report.readOnly ? 'Open read-only' : 'Open' }}
+                {{ report.action }}
             </button>
         </div>
     </dialog>

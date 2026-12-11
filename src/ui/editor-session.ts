@@ -6,7 +6,7 @@ import {
 } from '../commands/command-session'
 import { createEmptyDocument } from '../document/document'
 import { createHistory } from '../document/history'
-import { createIdState, type IdState } from '../document/id'
+import { allocateId, createIdState, type IdState } from '../document/id'
 import { type DrawingDocument } from '../document/schema'
 import { type ModelTolerance } from '../geometry/tolerance'
 import { drawingContent } from '../viewport/drawing-content'
@@ -39,6 +39,16 @@ export function openReadOnlySession(document: DrawingDocument): CommandSession {
     const ids = createIdState(crypto.randomUUID(), 0)
 
     return { ...openEditorSession(document, ids), readOnly: true }
+}
+
+/** A session over a new drawing with a copy of the document's content under a document ID of its own; new entities get IDs from a namespace of their own. */
+export function openCopySession(document: DrawingDocument): CommandSession {
+    const { id, nextState } = allocateId(
+        'document',
+        createIdState(crypto.randomUUID(), 0),
+    )
+
+    return openEditorSession({ ...document, id }, nextState)
 }
 
 /** A session over a new, empty millimeter drawing whose IDs use the namespace. */

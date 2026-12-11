@@ -11,6 +11,7 @@ import { createLine } from '../geometry/curve'
 import {
     clickViewport,
     createEditorSession,
+    openCopySession,
     openReadOnlySession,
     sessionScene,
 } from './editor-session'
@@ -58,6 +59,22 @@ describe('editor session', () => {
         expect(viewed.readOnly).toBe(true)
         expect(viewed.history.document).toEqual(document)
         expect(viewed.history.undoStack).toEqual([])
+    })
+
+    it('opens a copy of a drawing as a new one, with IDs of its own', () => {
+        const drawn = sendInput(drawing([point(0, 0), point(5, 0)]), {
+            kind: 'enter',
+        })
+        const { document } = drawn.history
+        const copy = openCopySession(document)
+
+        expect(copy.readOnly).toBe(false)
+        expect(copy.history.document).toEqual({
+            ...document,
+            id: expect.not.stringMatching(document.id),
+        })
+        expect(copy.ids.namespace).not.toBe(drawn.ids.namespace)
+        expect(copy.history.undoStack).toEqual([])
     })
 
     it('gives each new drawing its own ID namespace by default', () => {

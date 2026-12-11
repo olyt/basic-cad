@@ -38,6 +38,11 @@ function lineDxf(): string {
     return written.text
 }
 
+/** A DXF file holding one line, in a version the importer only previews. */
+function newerFile(): File {
+    return new File([lineDxf().replace('AC1015', 'AC1021')], 'new.dxf')
+}
+
 describe('reading a picked drawing', () => {
     it('opens a DXF file as a drawing with nothing to undo', async () => {
         const { report, session } = await readDrawing(
@@ -45,11 +50,7 @@ describe('reading a picked drawing', () => {
         )
         const { document, undoStack } = session!.history
 
-        expect(report).toMatchObject({
-            title: 'Open plan.dxf',
-            canOpen: true,
-            readOnly: false,
-        })
+        expect(report).toMatchObject({ title: 'Open plan.dxf', action: 'Open' })
         expect(session!.readOnly).toBe(false)
         expect(document.entities.map(({ geometry }) => geometry)).toEqual([
             createLine({ x: 3, y: 0 }, { x: 3, y: 5 }),
@@ -89,18 +90,50 @@ describe('reading a picked drawing', () => {
         )
     })
 
-    it('opens a file it can only preview as a read-only drawing', async () => {
-        const newer = lineDxf().replace('AC1015', 'AC1021')
-        const { report, session } = await readDrawing(
-            new File([newer], 'new.dxf'),
-        )
+    it('opens a file it can only preview as a read-only drawing, with a notice', async () => {
+        const { report, session, notice } = await readDrawing(newerFile())
 
-        expect(report).toMatchObject({ canOpen: true, readOnly: true })
+        expect(report.action).toBe('Open read-only')
         expect(session!.readOnly).toBe(true)
         expect(session!.history.document.entities).toHaveLength(1)
         expect(startCommand(session!, lineCommand).message).toBe(
             READ_ONLY_MESSAGE,
         )
+        expect(notice).toMatchObject({
+            message:
+                "Read-only preview. Content basic-cad doesn't support isn't shown, and nothing can be edited.",
+            button: 'Import as new drawing',
+        })
+    })
+
+    it('imports what a preview shows as a new, editable drawing that keeps the report', async () => {
+        const preview = await readDrawing(newerFile())
+        const shown = preview.session!.history.document
+        const { report, session, notice } = preview.notice!.opens
+        const { document } = session!.history
+        const drawn = lineInputs(9).reduce(
+            sendInput,
+            startCommand(session!, lineCommand),
+        )
+
+        expect(report).toMatchObject({
+            title: 'Import new.dxf as a new drawing',
+            action: 'Import',
+        })
+        expect(session!.readOnly).toBe(false)
+        expect(session!.history.undoStack).toEqual([])
+        expect(document.id).not.toBe(shown.id)
+        expect(document.entities).toEqual(shown.entities)
+        expect(document.layers).toEqual(shown.layers)
+        expect(drawn.history.document.entities).toHaveLength(2)
+        expect(drawn.message).toBeUndefined()
+        expect(notice).toMatchObject({
+            message:
+                "Untitled drawing imported from new.dxf. Content basic-cad doesn't support was left out.",
+            button: 'Import report',
+            opens: { report: { ...report, action: undefined } },
+        })
+        expect(notice!.opens.session).toBeUndefined()
     })
 
     it('opens nothing without a drawing, or that makes no sense', async () => {
@@ -110,12 +143,10 @@ describe('reading a picked drawing', () => {
 
         expect(unitless).not.toBe(lineDxf())
         expect(preview.session).toBeUndefined()
-        expect(preview.report).toMatchObject({
-            title: "Can't open old.dxf",
-            canOpen: false,
-        })
+        expect(preview.report.title).toBe("Can't open old.dxf")
+        expect(preview.report.action).toBeUndefined()
         expect(broken.session).toBeUndefined()
-        expect(broken.report.canOpen).toBe(false)
+        expect(broken.report.action).toBeUndefined()
         expect(broken.report.sections).toHaveLength(1)
     })
 

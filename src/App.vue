@@ -20,7 +20,12 @@ import {
 } from './ui/editor-session'
 import FilePicker from './ui/FilePicker.vue'
 import ImportReportDialog from './ui/ImportReportDialog.vue'
-import { readDrawing, type PickedDrawing } from './ui/open-drawing'
+import NoticeBar from './ui/NoticeBar.vue'
+import {
+    readDrawing,
+    type DrawingNotice,
+    type PickedDrawing,
+} from './ui/open-drawing'
 import StatusBar from './ui/StatusBar.vue'
 import { exposeTestHook } from './ui/test-hook'
 import {
@@ -37,6 +42,7 @@ const unsaved = computed(() =>
     hasUnsavedChanges(session.value.history.document, baseline.value),
 )
 const picked = shallowRef<PickedDrawing>()
+const notice = shallowRef<DrawingNotice>()
 const scene = computed(() => sessionScene(session.value))
 const viewport =
     useTemplateRef<InstanceType<typeof DrawingViewport>>('viewport')
@@ -45,10 +51,11 @@ const picker = useTemplateRef<InstanceType<typeof FilePicker>>('picker')
 exposeTestHook({ drawing: () => session.value.history.document })
 useUnsavedTitle(() => unsaved.value)
 
-/** Replaces the drawing, starting with no unsaved changes. */
-function replaceDrawing(next: CommandSession): void {
+/** Replaces the drawing, starting with no unsaved changes, and shows its notice if it has one. */
+function replaceDrawing(next: CommandSession, shown?: DrawingNotice): void {
     session.value = next
     baseline.value = startBaseline(next.history.document)
+    notice.value = shown
 }
 
 /** Replaces the drawing with a new, empty millimeter one. */
@@ -68,15 +75,15 @@ function closeReport(): void {
 
 /** Replaces the drawing with the one in the import report, fitted in the viewport. */
 async function openDrawing(): Promise<void> {
-    const opened = picked.value?.session
+    const opened = picked.value
 
     closeReport()
 
-    if (opened === undefined) {
+    if (opened?.session === undefined) {
         return
     }
 
-    replaceDrawing(opened)
+    replaceDrawing(opened.session, opened.notice)
     await nextTick()
     zoomExtents()
 }
@@ -110,10 +117,7 @@ function zoomExtents(): void {
 <template>
     <header class="app-header">
         <h1>basic-cad</h1>
-        <p v-if="session.readOnly" class="read-only-banner">
-            Read-only preview. Content basic-cad doesn't support isn't shown,
-            and nothing can be edited.
-        </p>
+        <NoticeBar v-if="notice" :notice="notice" @show="picked = $event" />
     </header>
     <CommandToolbar
         :active="session.active?.command"

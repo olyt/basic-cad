@@ -35,8 +35,7 @@ function textOf({ text, children }: TestNode): string {
 const CLEAN: ImportReport = {
     title: 'Open plan.dxf',
     summary: '2 lines, 1 layer. Units: inches.',
-    canOpen: true,
-    readOnly: false,
+    action: 'Open',
     sections: [],
 }
 
@@ -101,14 +100,14 @@ describe('import report dialog', () => {
         app.unmount()
     })
 
-    it('names the Open button for a read-only drawing', () => {
+    it('labels the button that goes ahead with the report’s action', () => {
         const { app, all, click, events } = mountDialog({
             ...CLEAN,
-            readOnly: true,
+            action: 'Import',
         })
 
-        expect(all('button').map(textOf)).toEqual(['Cancel', 'Open read-only'])
-        click('Open read-only')
+        expect(all('button').map(textOf)).toEqual(['Cancel', 'Import'])
+        click('Import')
         expect(events.onOpen).toHaveBeenCalledTimes(1)
         app.unmount()
     })
@@ -130,7 +129,7 @@ describe('import report dialog', () => {
     it('lists the notes with the details folded, and only closes when the file can’t open', () => {
         const { app, all } = mountDialog({
             ...CLEAN,
-            canOpen: false,
+            action: undefined,
             sections: [
                 {
                     kind: 'unsupported',

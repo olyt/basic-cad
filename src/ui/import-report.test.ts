@@ -4,7 +4,7 @@ import { createIdState } from '../document/id'
 import { type Entity } from '../document/schema'
 import { type DxfImportNote } from '../dxf-io/import-note'
 import { createCircle, createLine, type Curve } from '../geometry/curve'
-import { importReport } from './import-report'
+import { importReport, newDrawingReport } from './import-report'
 
 const { document: empty, nextIdState: idState } = createEmptyDocument(
     createIdState('report', 0),
@@ -33,15 +33,14 @@ function editable(curves: readonly Curve[], notes: readonly DxfImportNote[]) {
 
 describe('import report', () => {
     it('says what an editable file holds and offers to open it', () => {
-        const { title, summary, canOpen, readOnly, sections } = importReport(
+        const { title, summary, action, sections } = importReport(
             'plan.dxf',
             editable([LINE, CIRCLE, LINE], []),
         )
 
         expect(title).toBe('Open plan.dxf')
         expect(summary).toBe('2 lines, 1 circle, 1 layer. Units: inches.')
-        expect(canOpen).toBe(true)
-        expect(readOnly).toBe(false)
+        expect(action).toBe('Open')
         expect(sections).toEqual([])
     })
 
@@ -87,8 +86,7 @@ describe('import report', () => {
             title: 'Open plan.dxf',
             summary:
                 "Some of its content isn't supported yet, so it opens read-only. 1 line, 1 layer. Units: inches.",
-            canOpen: true,
-            readOnly: true,
+            action: 'Open read-only',
             sections: [
                 {
                     kind: 'unsupported',
@@ -114,8 +112,6 @@ describe('import report', () => {
             expect(report).toEqual({
                 title: "Can't open plan.dxf",
                 summary: `${reason} Your drawing is unchanged.`,
-                canOpen: false,
-                readOnly: false,
                 sections: [
                     {
                         kind: 'unsupported',
@@ -126,4 +122,35 @@ describe('import report', () => {
             })
         },
     )
+
+    it('offers to import what a preview shows as a new drawing, listing what is left out', () => {
+        const { document } = editable([LINE, CIRCLE], [])
+        const report = newDrawingReport({
+            fileName: 'plan.dxf',
+            document,
+            notes: [
+                { kind: 'unsupported', message: 'Unsupported TEXT.' },
+                { kind: 'metadata', message: 'Settings.' },
+            ],
+        })
+
+        expect(report).toEqual({
+            title: 'Import plan.dxf as a new drawing',
+            summary:
+                'It gets what the preview shows: 1 line, 1 circle, 1 layer. Units: inches. Whatever the problems below refer to is left out.',
+            action: 'Import',
+            sections: [
+                {
+                    kind: 'unsupported',
+                    title: 'Problems',
+                    lines: ['Unsupported TEXT.'],
+                },
+                {
+                    kind: 'metadata',
+                    title: 'Other details',
+                    lines: ['Settings.'],
+                },
+            ],
+        })
+    })
 })

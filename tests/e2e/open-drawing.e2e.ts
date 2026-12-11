@@ -138,7 +138,54 @@ test('opens an unsupported file read-only until a new drawing', async ({
         { type: 'line', start: { x: 0, y: 0 }, end: { x: 10, y: 0 } },
     ])
 
-    await page.getByRole('button', { name: 'New' }).click()
+    await page.getByRole('button', { name: 'New', exact: true }).click()
     await expect(banner).toBeHidden()
     await expect(line).toBeEnabled()
+})
+
+test('imports what a preview shows as a new drawing that keeps its report', async ({
+    page,
+}) => {
+    const dialog = page.getByRole('dialog')
+    const notice = page.getByRole('banner')
+
+    await page.goto('/')
+    await openFile(page, UNSUPPORTED)
+    await dialog.getByRole('button', { name: 'Open read-only' }).click()
+
+    const preview = await currentDrawing(page)
+
+    await notice.getByRole('button', { name: 'Import as new drawing' }).click()
+    await expect(dialog).toContainText(
+        'Import unsupported-content.dxf as a new drawing',
+    )
+    await expect(dialog).toContainText(
+        'It gets what the preview shows: 1 line, 2 layers. Units: millimeters. Whatever the problems below refer to is left out.',
+    )
+    await expect(dialog).toContainText('Unsupported entity type "TEXT".')
+    await dialog.getByRole('button', { name: 'Import', exact: true }).click()
+    await expect(dialog).toBeHidden()
+
+    await expect(notice).toContainText(
+        'Untitled drawing imported from unsupported-content.dxf.',
+    )
+    await expect(page.getByRole('button', { name: 'Line' })).toBeEnabled()
+
+    const imported = await currentDrawing(page)
+
+    expect(imported.id).not.toBe(preview.id)
+    expect(imported.entities).toEqual(preview.entities)
+
+    await typeLine(page)
+    expect((await currentDrawing(page)).entities).toHaveLength(2)
+    await expect(page).toHaveTitle('* basic-cad')
+
+    await notice.getByRole('button', { name: 'Import report' }).click()
+    await expect(dialog).toContainText('Unsupported entity type "TEXT".')
+    await expect(dialog.getByRole('button')).toHaveText(['Close'])
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+
+    await page.getByRole('button', { name: 'New', exact: true }).click()
+    await expect(notice.getByRole('button')).toHaveCount(0)
 })

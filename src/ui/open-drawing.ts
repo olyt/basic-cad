@@ -3,16 +3,33 @@ import { importDxfBytes, type DxfImportResult } from '../dxf-io/import-drawing'
 import { decodeText } from '../file-io/text-codec'
 import {
     MODEL_TOLERANCE,
+    openCopySession,
     openEditorSession,
     openReadOnlySession,
 } from './editor-session'
-import { importReport, type ImportReport } from './import-report'
+import {
+    importReport,
+    newDrawingReport,
+    type ImportReport,
+    type PreviewedFile,
+} from './import-report'
 
-/** A picked file's import report, and a session over its drawing if it can be opened. */
+/** A note shown above a drawing that came from a file, with a button that shows `opens`. */
+export interface DrawingNotice {
+    readonly message: string
+    readonly button: string
+    readonly opens: PickedDrawing
+}
+
+/** A report to show; going ahead opens the session, if any, with its notice. */
 export interface PickedDrawing {
     readonly report: ImportReport
     readonly session?: CommandSession
+    readonly notice?: DrawingNotice
 }
+
+const READ_ONLY_NOTICE =
+    "Read-only preview. Content basic-cad doesn't support isn't shown, and nothing can be edited."
 
 /** Imports a DXF file, rejecting one that can't be read. */
 async function importFile(file: File): Promise<DxfImportResult> {
@@ -32,24 +49,53 @@ async function importFile(file: File): Promise<DxfImportResult> {
     }
 }
 
-/** The session to open an imported drawing in: editable, read-only for a preview, or none when there is no drawing. */
-function sessionFor(result: DxfImportResult): CommandSession | undefined {
-    if (result.decision === 'editable') {
-        return openEditorSession(result.document, result.idState)
-    }
+/** What a preview shows, as a new untitled drawing whose notice keeps the import report. */
+function importedDrawing(preview: PreviewedFile): PickedDrawing {
+    const report = newDrawingReport(preview)
 
-    if (result.document === undefined) {
-        return undefined
+    return {
+        report,
+        session: openCopySession(preview.document),
+        notice: {
+            message: `Untitled drawing imported from ${preview.fileName}. Content basic-cad doesn't support was left out.`,
+            button: 'Import report',
+            opens: { report: { ...report, action: undefined } },
+        },
     }
+}
 
-    return openReadOnlySession(result.document)
+/** A read-only preview, whose notice offers to import it as a new drawing. */
+function previewDrawing(
+    report: ImportReport,
+    preview: PreviewedFile,
+): PickedDrawing {
+    return {
+        report,
+        session: openReadOnlySession(preview.document),
+        notice: {
+            message: READ_ONLY_NOTICE,
+            button: 'Import as new drawing',
+            opens: importedDrawing(preview),
+        },
+    }
 }
 
 /** Reads a picked file, leaving the current drawing alone. */
 export async function readDrawing(file: File): Promise<PickedDrawing> {
     const result = await importFile(file)
-    const session = sessionFor(result)
     const report = importReport(file.name, result)
 
-    return session === undefined ? { report } : { report, session }
+    if (result.decision === 'editable') {
+        const session = openEditorSession(result.document, result.idState)
+
+        return { report, session }
+    }
+
+    if (result.document === undefined) {
+        return { report }
+    }
+
+    const { document, notes } = result
+
+    return previewDrawing(report, { fileName: file.name, document, notes })
 }

@@ -25,14 +25,3 @@ body {
     font-weight: 400;
     line-height: 20px;
 }
-
-.read-only-banner {
-    margin: 8px 0 0;
-    padding: 6px 12px;
-    border: 1px solid #6b5530;
-    border-radius: 4px;
-    color: #e8b36a;
-    background: #2b2a24;
-    font-size: 13px;
-    line-height: 20px;
-}
