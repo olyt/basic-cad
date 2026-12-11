@@ -12,11 +12,12 @@ export interface ReportSection {
     readonly lines: readonly string[]
 }
 
-/** What opening a file would bring in, or why it can't be opened. */
+/** What opening a file would bring in and whether it opens read-only, or why it can't be opened. */
 export interface ImportReport {
     readonly title: string
     readonly summary: string
     readonly canOpen: boolean
+    readonly readOnly: boolean
     readonly sections: readonly ReportSection[]
 }
 
@@ -26,6 +27,8 @@ const SECTIONS: readonly Omit<ReportSection, 'lines'>[] = [
     { kind: 'metadata', title: 'Other details' },
 ]
 const CURVE_TYPES = ['line', 'arc', 'circle', 'polyline'] as const
+const READ_ONLY_REASON =
+    "Some of its content isn't supported yet, so it opens read-only."
 const REFUSALS: Readonly<Record<RefusedDecision, string>> = {
     'read-only-preview':
         "Some of its content isn't supported yet. Your drawing is unchanged.",
@@ -102,12 +105,21 @@ export function importReport(
 ): ImportReport {
     const sections = reportSections(result.notes)
 
+    const opening = { title: `Open ${fileName}`, canOpen: true, sections }
+
     if (result.decision === 'editable') {
         return {
-            title: `Open ${fileName}`,
+            ...opening,
             summary: contents(result.document),
-            canOpen: true,
-            sections,
+            readOnly: false,
+        }
+    }
+
+    if (result.document !== undefined) {
+        return {
+            ...opening,
+            summary: `${READ_ONLY_REASON} ${contents(result.document)}`,
+            readOnly: true,
         }
     }
 
@@ -115,6 +127,7 @@ export function importReport(
         title: `Can't open ${fileName}`,
         summary: REFUSALS[result.decision],
         canOpen: false,
+        readOnly: false,
         sections,
     }
 }

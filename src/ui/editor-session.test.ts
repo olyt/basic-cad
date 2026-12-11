@@ -11,6 +11,7 @@ import { createLine } from '../geometry/curve'
 import {
     clickViewport,
     createEditorSession,
+    openReadOnlySession,
     sessionScene,
 } from './editor-session'
 
@@ -47,6 +48,16 @@ describe('editor session', () => {
             modelTolerance: { distance: 1e-6 },
         })
         expect(session.ids.namespace).toBe('editor')
+    })
+
+    it('opens a drawing read-only, with nothing to undo', () => {
+        const { document } = drawing([]).history
+        const viewed = openReadOnlySession(document)
+
+        expect(createEditorSession('editor').readOnly).toBe(false)
+        expect(viewed.readOnly).toBe(true)
+        expect(viewed.history.document).toEqual(document)
+        expect(viewed.history.undoStack).toEqual([])
     })
 
     it('gives each new drawing its own ID namespace by default', () => {

@@ -5,6 +5,7 @@ import { typeLine } from './typing'
 const FIXTURES = 'fixtures/dxf/r2000/ezdxf'
 // Its box spans (1, 2) to (34, 8).
 const EDITABLE = `${FIXTURES}/primitives-mm.dxf`
+// Its one supported line runs from (0, 0) to (10, 0).
 const UNSUPPORTED = `${FIXTURES}/unsupported-content.dxf`
 
 /** Presses Open and picks a file. */
@@ -78,9 +79,8 @@ test('leaves the drawing alone when the file is cancelled or can’t open', asyn
     await expect(dialog).toBeHidden()
 
     await openFile(page, UNSUPPORTED)
-    await expect(dialog).toContainText("Can't open unsupported-content.dxf")
-    await expect(dialog).toContainText('Unsupported entity type "TEXT".')
-    await page.keyboard.press('Enter')
+    await expect(dialog).toContainText('Open unsupported-content.dxf')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(dialog).toBeHidden()
 
     await openFile(page, {
@@ -89,9 +89,56 @@ test('leaves the drawing alone when the file is cancelled or can’t open', asyn
         buffer: Buffer.from('not a DXF'),
     })
     await expect(dialog).toContainText("Can't open broken.dxf")
-    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(
+        dialog.getByRole('button', { name: 'Open', exact: true }),
+    ).toHaveCount(0)
+    await page.keyboard.press('Enter')
     await expect(dialog).toBeHidden()
 
     expect(await currentDrawing(page)).toEqual(before)
     await expect(page).toHaveTitle('* basic-cad')
+})
+
+test('opens an unsupported file read-only until a new drawing', async ({
+    page,
+}) => {
+    const dialog = page.getByRole('dialog')
+    const banner = page.getByText('Read-only preview.')
+    const message = page.getByRole('region', { name: 'Command line' })
+    const line = page.getByRole('button', { name: 'Line' })
+
+    await page.goto('/')
+    await openFile(page, UNSUPPORTED)
+    await expect(dialog).toContainText(
+        "Some of its content isn't supported yet, so it opens read-only. 1 line, 2 layers. Units: millimeters.",
+    )
+    await expect(dialog).toContainText('Unsupported entity type "TEXT".')
+    await dialog.getByRole('button', { name: 'Open read-only' }).click()
+    await expect(dialog).toBeHidden()
+
+    await expect(banner).toBeVisible()
+    await expect(line).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Erase' })).toBeDisabled()
+    await expect(page).toHaveTitle('basic-cad')
+
+    await page.keyboard.type('L')
+    await page.keyboard.press('Enter')
+    await expect(message).toContainText('This drawing is read-only.')
+    await expect(page.getByLabel('Command:', { exact: true })).toBeVisible()
+
+    await page.keyboard.press('Escape')
+    await expect(message).not.toContainText('This drawing is read-only.')
+    await page.getByLabel('Drawing viewport').click()
+    await page.keyboard.press('Delete')
+    await expect(message).toContainText('This drawing is read-only.')
+
+    const { entities } = await currentDrawing(page)
+
+    expect(entities.map(({ geometry }) => geometry)).toEqual([
+        { type: 'line', start: { x: 0, y: 0 }, end: { x: 10, y: 0 } },
+    ])
+
+    await page.getByRole('button', { name: 'New' }).click()
+    await expect(banner).toBeHidden()
+    await expect(line).toBeEnabled()
 })

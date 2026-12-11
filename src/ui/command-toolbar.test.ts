@@ -19,7 +19,11 @@ function nodesUnder(root: TestNode): TestNode[] {
 /** Mounts the toolbar on a plain node tree that records element props. */
 function mountToolbar() {
     const active = shallowRef<Command>()
-    const history = shallowRef({ canUndo: false, canRedo: false })
+    const history = shallowRef({
+        canUndo: false,
+        canRedo: false,
+        readOnly: false,
+    })
     const events = {
         onNewDrawing: vi.fn(),
         onOpenFile: vi.fn(),
@@ -171,12 +175,12 @@ describe('command toolbar', () => {
         expect(button('Undo').props.disabled).toBe(true)
         expect(button('Redo').props.disabled).toBe(true)
 
-        history.value = { canUndo: true, canRedo: false }
+        history.value = { canUndo: true, canRedo: false, readOnly: false }
         await nextTick()
         expect(button('Undo').props.disabled).toBe(false)
         expect(button('Redo').props.disabled).toBe(true)
 
-        history.value = { canUndo: false, canRedo: true }
+        history.value = { canUndo: false, canRedo: true, readOnly: false }
         await nextTick()
         expect(button('Undo').props.disabled).toBe(true)
         expect(button('Redo').props.disabled).toBe(false)
@@ -193,6 +197,20 @@ describe('command toolbar', () => {
 
         click('New')
         expect(events.onNewDrawing).toHaveBeenCalledTimes(1)
+        app.unmount()
+    })
+
+    it('disables only the drawing tools in a read-only drawing', async () => {
+        const { app, history, button } = mountToolbar()
+        const names = ['New', 'Open', 'Line', 'Erase', 'Zoom extents']
+        const disabled = () =>
+            names.filter((name) => button(name).props.disabled === true)
+
+        expect(disabled()).toEqual([])
+
+        history.value = { canUndo: false, canRedo: false, readOnly: true }
+        await nextTick()
+        expect(disabled()).toEqual(['Line', 'Erase'])
         app.unmount()
     })
 

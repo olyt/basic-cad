@@ -25,6 +25,7 @@ import {
     createCommandSession,
     escapeCommand,
     IDLE_PROMPT,
+    READ_ONLY_MESSAGE,
     redoSession,
     selectEntities,
     sendInput,
@@ -457,6 +458,24 @@ describe('command session', () => {
         expect(refused.active).toBeUndefined()
         expect(refused.history).toBe(drawn.history)
         expect(refused.lastCommand).toBe(remover)
+    })
+
+    it('refuses every command in a read-only drawing, but still selects', () => {
+        const drawn = send(startCommand(session(), segments), [
+            point(0, 0),
+            point(5, 0),
+            enter,
+        ])
+        const { id } = drawn.history.document.entities[0]!
+        const viewed = selectEntities({ ...drawn, readOnly: true }, [id])
+        const refused = startCommand(viewed, segments)
+
+        expect(session().readOnly).toBe(false)
+        expect(viewed.selection).toEqual([id])
+        expect(refused.message).toBe(READ_ONLY_MESSAGE)
+        expect(refused.active).toBeUndefined()
+        expect(refused.history).toBe(drawn.history)
+        expect(refused.selection).toEqual([id])
     })
 
     it('clears the selection when it undoes or redoes', () => {

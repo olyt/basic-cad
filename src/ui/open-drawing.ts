@@ -1,10 +1,14 @@
 import { type CommandSession } from '../commands/command-session'
 import { importDxfBytes, type DxfImportResult } from '../dxf-io/import-drawing'
 import { decodeText } from '../file-io/text-codec'
-import { MODEL_TOLERANCE, openEditorSession } from './editor-session'
+import {
+    MODEL_TOLERANCE,
+    openEditorSession,
+    openReadOnlySession,
+} from './editor-session'
 import { importReport, type ImportReport } from './import-report'
 
-/** A picked file's import report, and a session over its drawing if it can be edited. */
+/** A picked file's import report, and a session over its drawing if it can be opened. */
 export interface PickedDrawing {
     readonly report: ImportReport
     readonly session?: CommandSession
@@ -28,17 +32,24 @@ async function importFile(file: File): Promise<DxfImportResult> {
     }
 }
 
+/** The session to open an imported drawing in: editable, read-only for a preview, or none when there is no drawing. */
+function sessionFor(result: DxfImportResult): CommandSession | undefined {
+    if (result.decision === 'editable') {
+        return openEditorSession(result.document, result.idState)
+    }
+
+    if (result.document === undefined) {
+        return undefined
+    }
+
+    return openReadOnlySession(result.document)
+}
+
 /** Reads a picked file, leaving the current drawing alone. */
 export async function readDrawing(file: File): Promise<PickedDrawing> {
     const result = await importFile(file)
+    const session = sessionFor(result)
     const report = importReport(file.name, result)
 
-    if (result.decision !== 'editable') {
-        return { report }
-    }
-
-    return {
-        report,
-        session: openEditorSession(result.document, result.idState),
-    }
+    return session === undefined ? { report } : { report, session }
 }

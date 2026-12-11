@@ -7,7 +7,12 @@ import UndoIcon from './icons/UndoIcon.vue'
 import ZoomExtentsIcon from './icons/ZoomExtentsIcon.vue'
 import { TOOLS } from './tools'
 
-defineProps<{ active?: Command; canUndo: boolean; canRedo: boolean }>()
+defineProps<{
+    active?: Command
+    canUndo: boolean
+    canRedo: boolean
+    readOnly: boolean
+}>()
 
 const emit = defineEmits<{
     newDrawing: []
@@ -68,6 +73,7 @@ const emit = defineEmits<{
             class="tool"
             :aria-label="command.name"
             :aria-pressed="command === active"
+            :disabled="readOnly"
             :title="`${command.name} (${command.alias})`"
             @click="emit('start', command)"
         >

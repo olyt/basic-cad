@@ -47,7 +47,7 @@ onMounted(() => dialog.value?.showModal())
                 autofocus
                 @click="emit('open')"
             >
-                Open
+                {{ report.readOnly ? 'Open read-only' : 'Open' }}
             </button>
         </div>
     </dialog>

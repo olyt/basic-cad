@@ -17,6 +17,7 @@ import {
 } from './command'
 
 export const IDLE_PROMPT = 'Command:'
+export const READ_ONLY_MESSAGE = 'This drawing is read-only.'
 
 /** The running command and the step it is on. */
 export interface ActiveCommand {
@@ -30,10 +31,11 @@ interface CommandResult {
     readonly outcome: CommandOutcome
 }
 
-/** The drawing's history, the ID allocation state, the selected entities, the last accepted point and started command, the one running command if any, and the latest message for the user. */
+/** The drawing's history, the ID allocation state, whether the drawing can only be viewed, the selected entities, the last accepted point and started command, the one running command if any, and the latest message for the user. */
 export interface CommandSession {
     readonly history: DocumentHistory
     readonly ids: IdState
+    readonly readOnly: boolean
     readonly selection: readonly EntityId[]
     readonly lastPoint?: Vector2
     readonly lastCommand?: Command
@@ -46,7 +48,7 @@ export function createCommandSession(
     history: DocumentHistory,
     ids: IdState,
 ): CommandSession {
-    return { history, ids, selection: [] }
+    return { history, ids, readOnly: false, selection: [] }
 }
 
 /** Gives each new entity the next ID, returning the entities and the allocation state after them. */
@@ -127,11 +129,15 @@ function applyOutcome(
     return finishCommand(session, outcome.changes)
 }
 
-/** Starts a command on the selection, first ending the running one as Escape does. The selection is handed over and cleared. */
+/** Starts a command on the selection, first ending the running one as Escape does. The selection is handed over and cleared. A read-only drawing refuses every command. */
 export function startCommand(
     session: CommandSession,
     command: Command,
 ): CommandSession {
+    if (session.readOnly) {
+        return { ...session, message: READ_ONLY_MESSAGE }
+    }
+
     const ended = escapeCommand(session)
     const outcome = command.start({
         document: ended.history.document,

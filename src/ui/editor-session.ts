@@ -33,6 +33,14 @@ export function openEditorSession(
     return createCommandSession(history, ids)
 }
 
+/** A session that only shows a drawing: every command is refused. */
+export function openReadOnlySession(document: DrawingDocument): CommandSession {
+    // Nothing is created in a read-only drawing, so these IDs go unused.
+    const ids = createIdState(crypto.randomUUID(), 0)
+
+    return { ...openEditorSession(document, ids), readOnly: true }
+}
+
 /** A session over a new, empty millimeter drawing whose IDs use the namespace. */
 export function createEditorSession(
     namespace: string = crypto.randomUUID(),

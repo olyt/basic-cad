@@ -33,7 +33,7 @@ function editable(curves: readonly Curve[], notes: readonly DxfImportNote[]) {
 
 describe('import report', () => {
     it('says what an editable file holds and offers to open it', () => {
-        const { title, summary, canOpen, sections } = importReport(
+        const { title, summary, canOpen, readOnly, sections } = importReport(
             'plan.dxf',
             editable([LINE, CIRCLE, LINE], []),
         )
@@ -41,6 +41,7 @@ describe('import report', () => {
         expect(title).toBe('Open plan.dxf')
         expect(summary).toBe('2 lines, 1 circle, 1 layer. Units: inches.')
         expect(canOpen).toBe(true)
+        expect(readOnly).toBe(false)
         expect(sections).toEqual([])
     })
 
@@ -73,20 +74,21 @@ describe('import report', () => {
         ])
     })
 
-    it.each([
-        ['read-only-preview', "Some of its content isn't supported yet."],
-        ['reject', 'It has no drawing basic-cad can read.'],
-    ] as const)('refuses a %s with its problems', (decision, reason) => {
+    it('offers a preview to open read-only, with its problems', () => {
+        const { document } = editable([LINE], [])
         const report = importReport('plan.dxf', {
-            decision,
+            decision: 'read-only-preview',
+            document,
             entities: [],
             notes: [{ kind: 'unsupported', message: 'Unsupported TEXT.' }],
         })
 
         expect(report).toEqual({
-            title: "Can't open plan.dxf",
-            summary: `${reason} Your drawing is unchanged.`,
-            canOpen: false,
+            title: 'Open plan.dxf',
+            summary:
+                "Some of its content isn't supported yet, so it opens read-only. 1 line, 1 layer. Units: inches.",
+            canOpen: true,
+            readOnly: true,
             sections: [
                 {
                     kind: 'unsupported',
@@ -96,4 +98,32 @@ describe('import report', () => {
             ],
         })
     })
+
+    it.each([
+        ['read-only-preview', "Some of its content isn't supported yet."],
+        ['reject', 'It has no drawing basic-cad can read.'],
+    ] as const)(
+        'refuses a %s with no drawing, with its problems',
+        (decision, reason) => {
+            const report = importReport('plan.dxf', {
+                decision,
+                entities: [],
+                notes: [{ kind: 'unsupported', message: 'Unsupported TEXT.' }],
+            })
+
+            expect(report).toEqual({
+                title: "Can't open plan.dxf",
+                summary: `${reason} Your drawing is unchanged.`,
+                canOpen: false,
+                readOnly: false,
+                sections: [
+                    {
+                        kind: 'unsupported',
+                        title: 'Problems',
+                        lines: ['Unsupported TEXT.'],
+                    },
+                ],
+            })
+        },
+    )
 })

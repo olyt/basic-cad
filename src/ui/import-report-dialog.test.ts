@@ -36,6 +36,7 @@ const CLEAN: ImportReport = {
     title: 'Open plan.dxf',
     summary: '2 lines, 1 layer. Units: inches.',
     canOpen: true,
+    readOnly: false,
     sections: [],
 }
 
@@ -97,6 +98,18 @@ describe('import report dialog', () => {
         click('Open')
         expect(events.onOpen).toHaveBeenCalledTimes(1)
         expect(events.onCancel).not.toHaveBeenCalled()
+        app.unmount()
+    })
+
+    it('names the Open button for a read-only drawing', () => {
+        const { app, all, click, events } = mountDialog({
+            ...CLEAN,
+            readOnly: true,
+        })
+
+        expect(all('button').map(textOf)).toEqual(['Cancel', 'Open read-only'])
+        click('Open read-only')
+        expect(events.onOpen).toHaveBeenCalledTimes(1)
         app.unmount()
     })
 

@@ -110,11 +110,16 @@ function zoomExtents(): void {
 <template>
     <header class="app-header">
         <h1>basic-cad</h1>
+        <p v-if="session.readOnly" class="read-only-banner">
+            Read-only preview. Content basic-cad doesn't support isn't shown,
+            and nothing can be edited.
+        </p>
     </header>
     <CommandToolbar
         :active="session.active?.command"
         :can-undo="canUndo(session)"
         :can-redo="canRedo(session)"
+        :read-only="session.readOnly"
         @new-drawing="newDrawing"
         @open-file="picker?.choose()"
         @start="start"
