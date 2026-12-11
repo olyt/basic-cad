@@ -3,13 +3,14 @@ import { ref, useTemplateRef } from 'vue'
 import { commandPrompt, type CommandSession } from '../commands/command-session'
 import { useCommandKeys } from './command-keys'
 
-const props = defineProps<{ session: CommandSession }>()
+const props = defineProps<{ session: CommandSession; paused?: boolean }>()
 const emit = defineEmits<{ change: [session: CommandSession] }>()
 const text = ref('')
 const input = useTemplateRef<HTMLInputElement>('input')
 
 useCommandKeys({
     session: () => props.session,
+    paused: () => props.paused,
     text,
     input,
     onChange: (session) => emit('change', session),

@@ -22,6 +22,7 @@ function mountToolbar() {
     const history = shallowRef({ canUndo: false, canRedo: false })
     const events = {
         onNewDrawing: vi.fn(),
+        onOpenFile: vi.fn(),
         onStart: vi.fn(),
         onUndo: vi.fn(),
         onRedo: vi.fn(),
@@ -71,7 +72,7 @@ function tagsUnder(node: TestNode): string[] {
 }
 
 describe('command toolbar', () => {
-    it('shows New, Undo and Redo, the Line and Erase buttons, and Zoom extents, split by dividers, each with an icon', () => {
+    it('shows New and Open, Undo and Redo, the Line and Erase buttons, and Zoom extents, split by dividers, each with an icon', () => {
         const { app, root, button } = mountToolbar()
         const toolbar = nodesUnder(root).find(({ tag }) => tag === 'div')!
 
@@ -86,6 +87,7 @@ describe('command toolbar', () => {
 
         expect(order).toEqual([
             'New',
+            'Open',
             'span',
             'Undo',
             'Redo',
@@ -98,6 +100,10 @@ describe('command toolbar', () => {
         expect(button('New').props).toMatchObject({
             type: 'button',
             title: 'New drawing',
+        })
+        expect(button('Open').props).toMatchObject({
+            type: 'button',
+            title: 'Open DXF file',
         })
         expect(button('Undo').props).toMatchObject({
             type: 'button',
@@ -118,6 +124,7 @@ describe('command toolbar', () => {
             'aria-pressed': false,
         })
         expect(tagsUnder(button('New'))).toEqual(['svg', 'path', 'path'])
+        expect(tagsUnder(button('Open'))).toEqual(['svg', 'path'])
         expect(tagsUnder(button('Undo'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Redo'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Line'))).toEqual([
@@ -186,6 +193,15 @@ describe('command toolbar', () => {
 
         click('New')
         expect(events.onNewDrawing).toHaveBeenCalledTimes(1)
+        app.unmount()
+    })
+
+    it('asks for a file to open on click', () => {
+        const { app, events, click } = mountToolbar()
+
+        click('Open')
+        expect(events.onOpenFile).toHaveBeenCalledTimes(1)
+        expect(events.onNewDrawing).not.toHaveBeenCalled()
         app.unmount()
     })
 

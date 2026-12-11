@@ -329,6 +329,7 @@ function mountKeys(session: CommandSession, initialText = '') {
     const listeners = new Set<KeyListener>()
     const state = shallowRef(session)
     const text = ref(initialText)
+    const paused = ref(false)
     const commandLine = { focus: vi.fn() }
     const input = shallowRef(commandLine as unknown as HTMLInputElement)
 
@@ -356,6 +357,7 @@ function mountKeys(session: CommandSession, initialText = '') {
         defineComponent(() => {
             useCommandKeys({
                 session: () => state.value,
+                paused: () => paused.value,
                 text,
                 input,
                 onChange: (next) => (state.value = next),
@@ -385,7 +387,7 @@ function mountKeys(session: CommandSession, initialText = '') {
         return preventDefault.mock.calls.length > 0
     }
 
-    return { app, state, text, commandLine, listeners, press }
+    return { app, state, text, paused, commandLine, listeners, press }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -435,6 +437,25 @@ describe('command line keys in the window', () => {
 
         expect(press('Enter', { isComposing: true })).toBe(false)
         expect(state.value.active).toBeDefined()
+        app.unmount()
+    })
+
+    it('leaves keys alone while paused', () => {
+        const { app, state, text, paused, commandLine, press } =
+            mountKeys(selectedLine())
+        const before = state.value
+
+        paused.value = true
+        expect(press('Delete')).toBe(false)
+        expect(press('l')).toBe(false)
+        expect(press('z', { ctrlKey: true })).toBe(false)
+        expect(state.value).toBe(before)
+        expect(commandLine.focus).not.toHaveBeenCalled()
+
+        paused.value = false
+        expect(press('Delete')).toBe(true)
+        expect(state.value.history.document.entities).toEqual([])
+        expect(text.value).toBe('')
         app.unmount()
     })
 

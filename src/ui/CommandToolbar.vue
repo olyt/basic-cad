@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { type Command } from '../commands/command'
 import NewIcon from './icons/NewIcon.vue'
+import OpenIcon from './icons/OpenIcon.vue'
 import RedoIcon from './icons/RedoIcon.vue'
 import UndoIcon from './icons/UndoIcon.vue'
 import ZoomExtentsIcon from './icons/ZoomExtentsIcon.vue'
@@ -10,6 +11,7 @@ defineProps<{ active?: Command; canUndo: boolean; canRedo: boolean }>()
 
 const emit = defineEmits<{
     newDrawing: []
+    openFile: []
     start: [command: Command]
     undo: []
     redo: []
@@ -27,6 +29,15 @@ const emit = defineEmits<{
             @click="emit('newDrawing')"
         >
             <NewIcon />
+        </button>
+        <button
+            type="button"
+            class="tool"
+            aria-label="Open"
+            title="Open DXF file"
+            @click="emit('openFile')"
+        >
+            <OpenIcon />
         </button>
         <span class="divider" aria-hidden="true"></span>
         <button

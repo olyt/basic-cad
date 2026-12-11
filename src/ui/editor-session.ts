@@ -6,7 +6,9 @@ import {
 } from '../commands/command-session'
 import { createEmptyDocument } from '../document/document'
 import { createHistory } from '../document/history'
-import { createIdState } from '../document/id'
+import { createIdState, type IdState } from '../document/id'
+import { type DrawingDocument } from '../document/schema'
+import { type ModelTolerance } from '../geometry/tolerance'
 import { drawingContent } from '../viewport/drawing-content'
 import { visibleExtents } from '../viewport/extents'
 import { pickEntity, type WorldPick } from '../viewport/hit-test'
@@ -14,8 +16,22 @@ import { snapToEndpoint } from '../viewport/snap'
 import { type Scene } from '../viewport/viewport-engine'
 
 const HISTORY_CAPACITY = 100
+
 // Drawing units, so a millionth of a millimeter in a new drawing.
-const MODEL_TOLERANCE = 1e-6
+export const MODEL_TOLERANCE: ModelTolerance = { distance: 1e-6 }
+
+/** A session over a drawing just brought in, with nothing to undo; new entities get IDs from `ids`. */
+export function openEditorSession(
+    document: DrawingDocument,
+    ids: IdState,
+): CommandSession {
+    const history = createHistory(document, {
+        capacity: HISTORY_CAPACITY,
+        highWaterRevision: document.revision,
+    })
+
+    return createCommandSession(history, ids)
+}
 
 /** A session over a new, empty millimeter drawing whose IDs use the namespace. */
 export function createEditorSession(
@@ -23,14 +39,10 @@ export function createEditorSession(
 ): CommandSession {
     const { document, nextIdState } = createEmptyDocument(
         createIdState(namespace, 0),
-        { modelTolerance: { distance: MODEL_TOLERANCE } },
+        { modelTolerance: MODEL_TOLERANCE },
     )
-    const history = createHistory(document, {
-        capacity: HISTORY_CAPACITY,
-        highWaterRevision: document.revision,
-    })
 
-    return createCommandSession(history, nextIdState)
+    return openEditorSession(document, nextIdState)
 }
 
 /** The drawing in view with what the running command keeps and the selection, the command's preview, snapping to endpoints while a command asks for a point, and the extents of what is visible. */

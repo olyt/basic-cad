@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, shallowRef, useTemplateRef } from 'vue'
 import { type Command } from './commands/command'
 import {
     canRedo,
@@ -7,6 +7,7 @@ import {
     redoSession,
     startCommand,
     undoSession,
+    type CommandSession,
 } from './commands/command-session'
 import { type Vector2 } from './geometry/vector'
 import CommandLine from './ui/CommandLine.vue'
@@ -17,6 +18,9 @@ import {
     createEditorSession,
     sessionScene,
 } from './ui/editor-session'
+import FilePicker from './ui/FilePicker.vue'
+import ImportReportDialog from './ui/ImportReportDialog.vue'
+import { readDrawing, type PickedDrawing } from './ui/open-drawing'
 import StatusBar from './ui/StatusBar.vue'
 import { exposeTestHook } from './ui/test-hook'
 import {
@@ -32,17 +36,49 @@ const baseline = shallowRef(startBaseline(session.value.history.document))
 const unsaved = computed(() =>
     hasUnsavedChanges(session.value.history.document, baseline.value),
 )
+const picked = shallowRef<PickedDrawing>()
 const scene = computed(() => sessionScene(session.value))
 const viewport =
     useTemplateRef<InstanceType<typeof DrawingViewport>>('viewport')
+const picker = useTemplateRef<InstanceType<typeof FilePicker>>('picker')
 
 exposeTestHook({ drawing: () => session.value.history.document })
 useUnsavedTitle(() => unsaved.value)
 
+/** Replaces the drawing, starting with no unsaved changes. */
+function replaceDrawing(next: CommandSession): void {
+    session.value = next
+    baseline.value = startBaseline(next.history.document)
+}
+
 /** Replaces the drawing with a new, empty millimeter one. */
 function newDrawing(): void {
-    session.value = createEditorSession()
-    baseline.value = startBaseline(session.value.history.document)
+    replaceDrawing(createEditorSession())
+}
+
+/** Reads a picked file and shows its import report. */
+async function readFile(file: File): Promise<void> {
+    picked.value = await readDrawing(file)
+}
+
+/** Closes the import report. */
+function closeReport(): void {
+    picked.value = undefined
+}
+
+/** Replaces the drawing with the one in the import report, fitted in the viewport. */
+async function openDrawing(): Promise<void> {
+    const opened = picked.value?.session
+
+    closeReport()
+
+    if (opened === undefined) {
+        return
+    }
+
+    replaceDrawing(opened)
+    await nextTick()
+    zoomExtents()
 }
 
 /** Starts a command from the toolbar. */
@@ -80,6 +116,7 @@ function zoomExtents(): void {
         :can-undo="canUndo(session)"
         :can-redo="canRedo(session)"
         @new-drawing="newDrawing"
+        @open-file="picker?.choose()"
         @start="start"
         @undo="undo"
         @redo="redo"
@@ -91,6 +128,17 @@ function zoomExtents(): void {
         @cursor="cursor = $event"
         @pick="pick"
     />
-    <CommandLine :session="session" @change="session = $event" />
+    <CommandLine
+        :session="session"
+        :paused="picked !== undefined"
+        @change="session = $event"
+    />
     <StatusBar :cursor="cursor" :unsaved="unsaved" />
+    <FilePicker ref="picker" @pick="readFile" />
+    <ImportReportDialog
+        v-if="picked"
+        :report="picked.report"
+        @open="openDrawing"
+        @cancel="closeReport"
+    />
 </template>

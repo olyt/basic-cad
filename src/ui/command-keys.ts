@@ -27,9 +27,10 @@ export interface CommandLineState {
     readonly text: string
 }
 
-/** What the command line's keys work on: the session, the text, the input, and where new sessions go. */
+/** What the command line's keys work on: the session, the text, the input, and where new sessions go; while paused, they do nothing. */
 export interface CommandKeysOptions {
     readonly session: () => CommandSession
+    readonly paused: () => boolean
     readonly text: Ref<string>
     readonly input: Readonly<ShallowRef<HTMLInputElement | null>>
     readonly onChange: (session: CommandSession) => void
@@ -216,9 +217,13 @@ function keyPress(event: KeyboardEvent, focus: KeyFocus): KeyPress {
 
 /** While the component is mounted, the window's key presses reach the command line before the focused control, and typing moves to it. */
 export function useCommandKeys(options: CommandKeysOptions): void {
-    const { session, text, input, onChange } = options
+    const { session, paused, text, input, onChange } = options
 
     const onKeydown = (event: KeyboardEvent) => {
+        if (paused()) {
+            return
+        }
+
         // Enter also confirms text composed with an input method.
         if (event.isComposing) {
             return
