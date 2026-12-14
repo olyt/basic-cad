@@ -44,13 +44,14 @@ function newerFile(): File {
 }
 
 describe('reading a picked drawing', () => {
-    it('opens a DXF file as a drawing with nothing to undo', async () => {
-        const { report, session } = await readDrawing(
+    it('opens a DXF file as a drawing with nothing to undo, saving under its name', async () => {
+        const { report, session, fileName } = await readDrawing(
             new File([lineDxf()], 'plan.dxf'),
         )
         const { document, undoStack } = session!.history
 
         expect(report).toMatchObject({ title: 'Open plan.dxf', action: 'Open' })
+        expect(fileName).toBe('plan.dxf')
         expect(session!.readOnly).toBe(false)
         expect(document.entities.map(({ geometry }) => geometry)).toEqual([
             createLine({ x: 3, y: 0 }, { x: 3, y: 5 }),
@@ -91,9 +92,11 @@ describe('reading a picked drawing', () => {
     })
 
     it('opens a file it can only preview as a read-only drawing, with a notice', async () => {
-        const { report, session, notice } = await readDrawing(newerFile())
+        const picked = await readDrawing(newerFile())
+        const { report, session, notice } = picked
 
         expect(report.action).toBe('Open read-only')
+        expect(picked.fileName).toBeUndefined()
         expect(session!.readOnly).toBe(true)
         expect(session!.history.document.entities).toHaveLength(1)
         expect(startCommand(session!, lineCommand).message).toBe(
@@ -109,7 +112,7 @@ describe('reading a picked drawing', () => {
     it('imports what a preview shows as a new, editable drawing that keeps the report', async () => {
         const preview = await readDrawing(newerFile())
         const shown = preview.session!.history.document
-        const { report, session, notice } = preview.notice!.opens
+        const { report, session, notice, fileName } = preview.notice!.opens
         const { document } = session!.history
         const drawn = lineInputs(9).reduce(
             sendInput,
@@ -122,6 +125,7 @@ describe('reading a picked drawing', () => {
         })
         expect(session!.readOnly).toBe(false)
         expect(session!.history.undoStack).toEqual([])
+        expect(fileName).toBeUndefined()
         expect(document.id).not.toBe(shown.id)
         expect(document.entities).toEqual(shown.entities)
         expect(document.layers).toEqual(shown.layers)

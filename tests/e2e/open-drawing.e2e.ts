@@ -1,5 +1,6 @@
-import { expect, test, type FileChooser, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { currentDrawing } from './drawing'
+import { openFile } from './open-file'
 import { typeLine } from './typing'
 
 const FIXTURES = 'fixtures/dxf/r2000/ezdxf'
@@ -8,16 +9,74 @@ const EDITABLE = `${FIXTURES}/primitives-mm.dxf`
 // Its one supported line runs from (0, 0) to (10, 0).
 const UNSUPPORTED = `${FIXTURES}/unsupported-content.dxf`
 
-/** Presses Open and picks a file. */
-async function openFile(
-    page: Page,
-    files: Parameters<FileChooser['setFiles']>[0],
-): Promise<void> {
-    const chooser = page.waitForEvent('filechooser')
+/** Holds the first file's bytes until the test lets the import finish. */
+async function openSlowFile(page: Page) {
+    const held = await page.evaluateHandle(() => {
+        const read = File.prototype.arrayBuffer
+        const ready = new Promise<() => void>((notify) => {
+            File.prototype.arrayBuffer = async function () {
+                File.prototype.arrayBuffer = read
 
-    await page.getByRole('button', { name: 'Open' }).click()
-    await (await chooser).setFiles(files)
+                const bytes = await read.call(this)
+
+                await new Promise<void>((resume) => notify(resume))
+
+                return bytes
+            }
+        })
+
+        return { ready }
+    })
+
+    await openFile(page, UNSUPPORTED)
+
+    return () =>
+        held.evaluate(async ({ ready }) => {
+            const resume = await ready
+
+            resume()
+            // Let the import and Vue's pending DOM updates finish before checking.
+            await new Promise(requestAnimationFrame)
+        })
 }
+
+test('a late read cannot replace the next file’s report', async ({ page }) => {
+    const dialog = page.getByRole('dialog', { name: 'Open primitives-mm.dxf' })
+
+    await page.goto('/')
+
+    const finish = await openSlowFile(page)
+
+    await openFile(page, EDITABLE)
+    await expect(dialog).toBeVisible()
+    await finish()
+    await expect(dialog).toBeVisible()
+})
+
+test('New discards an unfinished Open', async ({ page }) => {
+    await page.goto('/')
+
+    const finish = await openSlowFile(page)
+
+    await page.getByRole('button', { name: 'New', exact: true }).click()
+    await finish()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('keeps command text on Cancel and clears it on Open', async ({ page }) => {
+    const dialog = page.getByRole('dialog')
+    const input = page.getByLabel('Command:', { exact: true })
+
+    await page.goto('/')
+    await input.fill('L')
+    await openFile(page, EDITABLE)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(input).toHaveValue('L')
+
+    await openFile(page, EDITABLE)
+    await dialog.getByRole('button', { name: 'Open' }).click()
+    await expect(input).toHaveValue('')
+})
 
 test('opens a DXF file after showing its report, fitted in the view', async ({
     page,

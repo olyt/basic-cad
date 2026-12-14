@@ -1,5 +1,6 @@
 import {
     createCommandSession,
+    escapeCommand,
     selectEntities,
     sendInput,
     type CommandSession,
@@ -61,6 +62,19 @@ export function createEditorSession(
     )
 
     return openEditorSession(document, nextIdState)
+}
+
+/** Finish as on Escape before saving. If the edit fails, keep the command open so its work stays visible. */
+export function prepareForSave(session: CommandSession): CommandSession {
+    if (session.active === undefined || session.readOnly) {
+        return session
+    }
+
+    const finished = escapeCommand(session)
+
+    return finished.message === undefined
+        ? finished
+        : { ...session, message: finished.message }
 }
 
 /** The drawing in view with what the running command keeps and the selection, the command's preview, snapping to endpoints while a command asks for a point, and the extents of what is visible. */

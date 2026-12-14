@@ -27,6 +27,7 @@ function mountToolbar() {
     const events = {
         onNewDrawing: vi.fn(),
         onOpenFile: vi.fn(),
+        onSaveAs: vi.fn(),
         onStart: vi.fn(),
         onUndo: vi.fn(),
         onRedo: vi.fn(),
@@ -76,7 +77,7 @@ function tagsUnder(node: TestNode): string[] {
 }
 
 describe('command toolbar', () => {
-    it('shows New and Open, Undo and Redo, the Line and Erase buttons, and Zoom extents, split by dividers, each with an icon', () => {
+    it('shows New, Open and Save As, Undo and Redo, the Line and Erase buttons, and Zoom extents, split by dividers, each with an icon', () => {
         const { app, root, button } = mountToolbar()
         const toolbar = nodesUnder(root).find(({ tag }) => tag === 'div')!
 
@@ -92,6 +93,7 @@ describe('command toolbar', () => {
         expect(order).toEqual([
             'New',
             'Open',
+            'Save As',
             'span',
             'Undo',
             'Redo',
@@ -108,6 +110,10 @@ describe('command toolbar', () => {
         expect(button('Open').props).toMatchObject({
             type: 'button',
             title: 'Open DXF file',
+        })
+        expect(button('Save As').props).toMatchObject({
+            type: 'button',
+            title: 'Save As (downloads a DXF copy)',
         })
         expect(button('Undo').props).toMatchObject({
             type: 'button',
@@ -129,6 +135,7 @@ describe('command toolbar', () => {
         })
         expect(tagsUnder(button('New'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Open'))).toEqual(['svg', 'path'])
+        expect(tagsUnder(button('Save As'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Undo'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Redo'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Line'))).toEqual([
@@ -200,9 +207,16 @@ describe('command toolbar', () => {
         app.unmount()
     })
 
-    it('disables only the drawing tools in a read-only drawing', async () => {
+    it('disables only the drawing tools and Save As in a read-only drawing', async () => {
         const { app, history, button } = mountToolbar()
-        const names = ['New', 'Open', 'Line', 'Erase', 'Zoom extents']
+        const names = [
+            'New',
+            'Open',
+            'Save As',
+            'Line',
+            'Erase',
+            'Zoom extents',
+        ]
         const disabled = () =>
             names.filter((name) => button(name).props.disabled === true)
 
@@ -210,7 +224,7 @@ describe('command toolbar', () => {
 
         history.value = { canUndo: false, canRedo: false, readOnly: true }
         await nextTick()
-        expect(disabled()).toEqual(['Line', 'Erase'])
+        expect(disabled()).toEqual(['Save As', 'Line', 'Erase'])
         app.unmount()
     })
 
@@ -220,6 +234,15 @@ describe('command toolbar', () => {
         click('Open')
         expect(events.onOpenFile).toHaveBeenCalledTimes(1)
         expect(events.onNewDrawing).not.toHaveBeenCalled()
+        app.unmount()
+    })
+
+    it('asks to save a copy on click', () => {
+        const { app, events, click } = mountToolbar()
+
+        click('Save As')
+        expect(events.onSaveAs).toHaveBeenCalledTimes(1)
+        expect(events.onOpenFile).not.toHaveBeenCalled()
         app.unmount()
     })
 

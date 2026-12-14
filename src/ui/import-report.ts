@@ -92,7 +92,9 @@ function messageLine(message: string, notes: readonly DxfImportNote[]): string {
 }
 
 /** The report's sections, leaving out empty ones. */
-function reportSections(notes: readonly DxfImportNote[]): ReportSection[] {
+export function reportSections(
+    notes: readonly DxfImportNote[],
+): ReportSection[] {
     return SECTIONS.map((section) => {
         const groups = byMessage(
             notes.filter(({ kind }) => kind === section.kind),

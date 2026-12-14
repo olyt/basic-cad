@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 
 /** Types the text on the page and submits it with Enter. */
-async function enter(page: Page, text: string): Promise<void> {
+export async function enter(page: Page, text: string): Promise<void> {
     await page.keyboard.type(text)
     await page.keyboard.press('Enter')
 }

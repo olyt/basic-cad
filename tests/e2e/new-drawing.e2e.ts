@@ -2,6 +2,15 @@ import { expect, test } from '@playwright/test'
 import { currentDrawing } from './drawing'
 import { typeLine } from './typing'
 
+test('New clears unsubmitted command text', async ({ page }) => {
+    const input = page.getByLabel('Command:', { exact: true })
+
+    await page.goto('/')
+    await input.fill('L')
+    await page.getByRole('button', { name: 'New' }).click()
+    await expect(input).toHaveValue('')
+})
+
 test('shows unsaved changes, and New starts an empty millimeter drawing', async ({
     page,
 }) => {

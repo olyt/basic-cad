@@ -3,6 +3,7 @@ import { type Command } from '../commands/command'
 import NewIcon from './icons/NewIcon.vue'
 import OpenIcon from './icons/OpenIcon.vue'
 import RedoIcon from './icons/RedoIcon.vue'
+import SaveAsIcon from './icons/SaveAsIcon.vue'
 import UndoIcon from './icons/UndoIcon.vue'
 import ZoomExtentsIcon from './icons/ZoomExtentsIcon.vue'
 import { TOOLS } from './tools'
@@ -17,6 +18,7 @@ defineProps<{
 const emit = defineEmits<{
     newDrawing: []
     openFile: []
+    saveAs: []
     start: [command: Command]
     undo: []
     redo: []
@@ -43,6 +45,16 @@ const emit = defineEmits<{
             @click="emit('openFile')"
         >
             <OpenIcon />
+        </button>
+        <button
+            type="button"
+            class="tool"
+            aria-label="Save As"
+            title="Save As (downloads a DXF copy)"
+            :disabled="readOnly"
+            @click="emit('saveAs')"
+        >
+            <SaveAsIcon />
         </button>
         <span class="divider" aria-hidden="true"></span>
         <button

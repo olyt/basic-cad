@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useTemplateRef } from 'vue'
+import { ref, useTemplateRef, watch } from 'vue'
 import { commandPrompt, type CommandSession } from '../commands/command-session'
 import { useCommandKeys } from './command-keys'
 
@@ -7,6 +7,17 @@ const props = defineProps<{ session: CommandSession; paused?: boolean }>()
 const emit = defineEmits<{ change: [session: CommandSession] }>()
 const text = ref('')
 const input = useTemplateRef<HTMLInputElement>('input')
+
+// Unsubmitted text belongs to the current drawing and command.
+watch(
+    [
+        () => props.session.history.document.id,
+        () => props.session.active?.command,
+    ],
+    () => {
+        text.value = ''
+    },
+)
 
 useCommandKeys({
     session: () => props.session,

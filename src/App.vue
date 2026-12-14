@@ -16,6 +16,7 @@ import DrawingViewport from './ui/DrawingViewport.vue'
 import {
     clickViewport,
     createEditorSession,
+    prepareForSave,
     sessionScene,
 } from './ui/editor-session'
 import FilePicker from './ui/FilePicker.vue'
@@ -23,12 +24,15 @@ import ImportReportDialog from './ui/ImportReportDialog.vue'
 import NoticeBar from './ui/NoticeBar.vue'
 import {
     readDrawing,
+    type DrawingDetails,
     type DrawingNotice,
     type PickedDrawing,
 } from './ui/open-drawing'
+import { saveAsDownload } from './ui/save-as'
 import StatusBar from './ui/StatusBar.vue'
 import { exposeTestHook } from './ui/test-hook'
 import {
+    downloadStatus,
     hasUnsavedChanges,
     startBaseline,
     useUnsavedTitle,
@@ -38,24 +42,41 @@ import { type WorldPick } from './viewport/hit-test'
 const cursor = shallowRef<Vector2>()
 const session = shallowRef(createEditorSession())
 const baseline = shallowRef(startBaseline(session.value.history.document))
-const unsaved = computed(() =>
-    hasUnsavedChanges(session.value.history.document, baseline.value),
+const pendingChanges = computed(
+    () => session.value.active?.step.kept !== undefined,
+)
+const unsaved = computed(
+    () =>
+        pendingChanges.value ||
+        hasUnsavedChanges(session.value.history.document, baseline.value),
 )
 const picked = shallowRef<PickedDrawing>()
 const notice = shallowRef<DrawingNotice>()
+const fileName = shallowRef<string>()
+const download = computed(() =>
+    pendingChanges.value
+        ? undefined
+        : downloadStatus(session.value.history.document, baseline.value),
+)
 const scene = computed(() => sessionScene(session.value))
 const viewport =
     useTemplateRef<InstanceType<typeof DrawingViewport>>('viewport')
 const picker = useTemplateRef<InstanceType<typeof FilePicker>>('picker')
+let pendingRead: Promise<PickedDrawing> | undefined
 
 exposeTestHook({ drawing: () => session.value.history.document })
 useUnsavedTitle(() => unsaved.value)
 
-/** Replaces the drawing, starting with no unsaved changes, and shows its notice if it has one. */
-function replaceDrawing(next: CommandSession, shown?: DrawingNotice): void {
+/** Replaces the drawing, starting with no unsaved changes, with its notice and file name if it has them. */
+function replaceDrawing(
+    next: CommandSession,
+    details: DrawingDetails = {},
+): void {
+    pendingRead = undefined
     session.value = next
     baseline.value = startBaseline(next.history.document)
-    notice.value = shown
+    notice.value = details.notice
+    fileName.value = details.fileName
 }
 
 /** Replaces the drawing with a new, empty millimeter one. */
@@ -63,9 +84,52 @@ function newDrawing(): void {
     replaceDrawing(createEditorSession())
 }
 
-/** Reads a picked file and shows its import report. */
+/** A new report takes precedence over any file still being read. */
+function showReport(drawing: PickedDrawing): void {
+    pendingRead = undefined
+    picked.value = drawing
+}
+
+/** Downloads a DXF copy of the drawing, or shows why it can't. */
+function saveAs(): void {
+    session.value = prepareForSave(session.value)
+
+    if (session.value.readOnly || session.value.active !== undefined) {
+        return
+    }
+
+    const saved = saveAsDownload({
+        document: session.value.history.document,
+        baseline: baseline.value,
+        fileName: fileName.value,
+    })
+
+    if ('report' in saved) {
+        showReport({ report: saved.report })
+
+        return
+    }
+
+    baseline.value = saved.baseline
+}
+
+/** Ignore an earlier read even if it finishes while the new picker is open. */
+function chooseFile(): void {
+    pendingRead = undefined
+    picker.value?.choose()
+}
+
+/** Only the latest Open can show its report. */
 async function readFile(file: File): Promise<void> {
-    picked.value = await readDrawing(file)
+    const read = readDrawing(file)
+
+    pendingRead = read
+
+    const drawing = await read
+
+    if (pendingRead === read) {
+        showReport(drawing)
+    }
 }
 
 /** Closes the import report. */
@@ -83,7 +147,7 @@ async function openDrawing(): Promise<void> {
         return
     }
 
-    replaceDrawing(opened.session, opened.notice)
+    replaceDrawing(opened.session, opened)
     await nextTick()
     zoomExtents()
 }
@@ -117,7 +181,7 @@ function zoomExtents(): void {
 <template>
     <header class="app-header">
         <h1>basic-cad</h1>
-        <NoticeBar v-if="notice" :notice="notice" @show="picked = $event" />
+        <NoticeBar v-if="notice" :notice="notice" @show="showReport" />
     </header>
     <CommandToolbar
         :active="session.active?.command"
@@ -125,7 +189,8 @@ function zoomExtents(): void {
         :can-redo="canRedo(session)"
         :read-only="session.readOnly"
         @new-drawing="newDrawing"
-        @open-file="picker?.choose()"
+        @open-file="chooseFile"
+        @save-as="saveAs"
         @start="start"
         @undo="undo"
         @redo="redo"
@@ -142,7 +207,7 @@ function zoomExtents(): void {
         :paused="picked !== undefined"
         @change="session = $event"
     />
-    <StatusBar :cursor="cursor" :unsaved="unsaved" />
+    <StatusBar :cursor="cursor" :download="download" :unsaved="unsaved" />
     <FilePicker ref="picker" @pick="readFile" />
     <ImportReportDialog
         v-if="picked"

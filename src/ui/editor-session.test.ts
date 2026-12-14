@@ -7,12 +7,14 @@ import {
     type CommandSession,
 } from '../commands/command-session'
 import { lineCommand } from '../commands/line-command'
+import { createIdState } from '../document/id'
 import { createLine } from '../geometry/curve'
 import {
     clickViewport,
     createEditorSession,
     openCopySession,
     openReadOnlySession,
+    prepareForSave,
     sessionScene,
 } from './editor-session'
 
@@ -82,6 +84,27 @@ describe('editor session', () => {
 
         expect(namespace).toMatch(/^[0-9a-f-]{36}$/)
         expect(createEditorSession().ids.namespace).not.toBe(namespace)
+    })
+
+    it('ends a point-only LINE without changing history and leaves an idle session alone', () => {
+        const running = drawing([point(1, 2)])
+        const ready = prepareForSave(running)
+
+        expect(ready.active).toBeUndefined()
+        expect(ready.history).toBe(running.history)
+        expect(prepareForSave(ready)).toBe(ready)
+    })
+
+    it('keeps accepted segments available when preparing the save fails', () => {
+        const running = drawing([point(0, 0), point(5, 0)])
+        const failed = prepareForSave({
+            ...running,
+            ids: createIdState('editor', Number.MAX_SAFE_INTEGER),
+        })
+
+        expect(failed.message).toMatch(/exhausted/)
+        expect(failed.active).toBe(running.active)
+        expect(failed.history).toBe(running.history)
     })
 
     it('draws the committed lines with the running command’s accepted ones, and its preview', () => {

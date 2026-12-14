@@ -21,11 +21,16 @@ export interface DrawingNotice {
     readonly opens: PickedDrawing
 }
 
-/** A report to show; going ahead opens the session, if any, with its notice. */
-export interface PickedDrawing {
+/** What comes with an opened drawing: its notice, and the name its copies download under. */
+export interface DrawingDetails {
+    readonly notice?: DrawingNotice
+    readonly fileName?: string
+}
+
+/** A report to show; going ahead opens the session, if any, with its details. */
+export interface PickedDrawing extends DrawingDetails {
     readonly report: ImportReport
     readonly session?: CommandSession
-    readonly notice?: DrawingNotice
 }
 
 const READ_ONLY_NOTICE =
@@ -88,7 +93,7 @@ export async function readDrawing(file: File): Promise<PickedDrawing> {
     if (result.decision === 'editable') {
         const session = openEditorSession(result.document, result.idState)
 
-        return { report, session }
+        return { report, session, fileName: file.name }
     }
 
     if (result.document === undefined) {

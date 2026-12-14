@@ -1,17 +1,26 @@
 import { watchEffect } from 'vue'
 import {
+    captureDocumentRevision,
     createSaveMarkers,
     getSaveStatus,
+    markExported,
     type SaveMarkers,
 } from '../document/save-markers'
 import { type DrawingDocument } from '../document/schema'
 
 const APP_NAME = 'basic-cad'
 
-/** What unsaved changes are measured against: the save markers, and the revision the drawing started at, for one never saved. */
+/** What unsaved changes are measured against: the save markers, and the revision the drawing started at, for one never saved; also the name of the last download. */
 export interface SaveBaseline {
     readonly markers: SaveMarkers
     readonly startRevision: number
+    readonly downloadedAs?: string
+}
+
+/** A drawing as it was handed to the browser, and the name of the download. */
+export interface DrawingDownload {
+    readonly document: DrawingDocument
+    readonly fileName: string
 }
 
 /** The baseline of a drawing that has just started, with nothing saved. */
@@ -31,6 +40,29 @@ export function hasUnsavedChanges(
     const neverSaved = markers.lastSaved === null
 
     return neverSaved ? document.revision !== startRevision : unsaved
+}
+
+/** The baseline after a download: it marks the drawing exported, not saved, because the browser may not have stored the file yet. */
+export function recordDownload(
+    baseline: SaveBaseline,
+    { document, fileName }: DrawingDownload,
+): SaveBaseline {
+    const markers = markExported(
+        baseline.markers,
+        captureDocumentRevision(document),
+    )
+
+    return { ...baseline, markers, downloadedAs: fileName }
+}
+
+/** While the drawing is as it was last downloaded, says the download started; it never claims the file is on disk. */
+export function downloadStatus(
+    document: DrawingDocument,
+    { markers, downloadedAs }: SaveBaseline,
+): string | undefined {
+    const { unexported } = getSaveStatus(document, markers)
+
+    return unexported ? undefined : `Download started: ${downloadedAs}`
 }
 
 /** The page title, starred while there are unsaved changes. */

@@ -12,8 +12,10 @@ import { lineCommand } from '../commands/line-command'
 import { captureDocumentRevision, markSaved } from '../document/save-markers'
 import { createEditorSession } from './editor-session'
 import {
+    downloadStatus,
     hasUnsavedChanges,
     pageTitle,
+    recordDownload,
     startBaseline,
     useUnsavedTitle,
 } from './unsaved-changes'
@@ -80,6 +82,33 @@ describe('unsaved changes', () => {
         expect(unsaved(more)).toBe(true)
         expect(unsaved(undoSession(more))).toBe(false)
         expect(unsaved(undoSession(undoSession(more)))).toBe(true)
+    })
+
+    it('marks a download as exported only, and says it started while the drawing is as downloaded', () => {
+        const start = createEditorSession('unsaved')
+        const drawn = drawLine(start, 0)
+        const before = startBaseline(start.history.document)
+        const baseline = recordDownload(before, {
+            document: drawn.history.document,
+            fileName: 'plan.dxf',
+        })
+        const status = (session: CommandSession) =>
+            downloadStatus(session.history.document, baseline)
+        const more = drawLine(drawn, 5)
+
+        expect(baseline).toEqual({
+            ...before,
+            markers: {
+                ...before.markers,
+                lastExported: drawn.history.document.revision,
+            },
+            downloadedAs: 'plan.dxf',
+        })
+        expect(hasUnsavedChanges(drawn.history.document, baseline)).toBe(true)
+        expect(downloadStatus(drawn.history.document, before)).toBeUndefined()
+        expect(status(drawn)).toBe('Download started: plan.dxf')
+        expect(status(more)).toBeUndefined()
+        expect(status(undoSession(more))).toBe('Download started: plan.dxf')
     })
 
     it('refuses a baseline from another drawing', () => {

@@ -23,7 +23,11 @@ function textOf({ text, children }: TestNode): string {
 
 /** Mounts the status bar on a plain node tree that records text and props. */
 function mountStatusBar() {
-    const state = shallowRef<{ cursor?: Vector2; unsaved: boolean }>({
+    const state = shallowRef<{
+        cursor?: Vector2
+        download?: string
+        unsaved: boolean
+    }>({
         unsaved: false,
     })
     const root = node('root')
@@ -91,6 +95,22 @@ describe('status bar', () => {
         state.value = { cursor: { x: 1, y: 2 }, unsaved: false }
         await nextTick()
         expect(items().map(textOf)).toEqual(['1.0000, 2.0000'])
+        app.unmount()
+    })
+
+    it('shows that a download started, before "Unsaved changes"', async () => {
+        const { app, state, items } = mountStatusBar()
+
+        state.value = { download: 'Download started: plan.dxf', unsaved: true }
+        await nextTick()
+        expect(items().map(textOf)).toEqual([
+            'Download started: plan.dxf',
+            'Unsaved changes',
+        ])
+
+        state.value = { unsaved: true }
+        await nextTick()
+        expect(items().map(textOf)).toEqual(['Unsaved changes'])
         app.unmount()
     })
 })

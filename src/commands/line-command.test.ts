@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyDocument } from '../document/document'
 import { createHistory, undoHistory } from '../document/history'
-import { createIdState } from '../document/id'
+import { createIdState, parseId } from '../document/id'
 import { type Line } from '../geometry/curve'
 import { type Vector2 } from '../geometry/vector'
 import { type CommandInput } from './command'
@@ -19,6 +19,9 @@ const { document, nextIdState } = createEmptyDocument(
     createIdState('line', 0),
     { modelTolerance: { distance: 0.001 } },
 )
+const zero = document.layers[0]!
+const walls = { ...zero, name: 'Walls', id: parseId('layer', 'layer:walls:0') }
+const defaults = { ...document.defaults, layerId: walls.id }
 const enter: CommandInput = { kind: 'enter' }
 
 /** Point input at (x, y). */
@@ -27,8 +30,11 @@ function point(x: number, y: number): CommandInput {
 }
 
 /** LINE started on an empty drawing, after the given inputs. */
-function drawLine(inputs: readonly CommandInput[]): CommandSession {
-    const history = createHistory(document, {
+function drawLine(
+    inputs: readonly CommandInput[],
+    drawing = document,
+): CommandSession {
+    const history = createHistory(drawing, {
         capacity: 10,
         highWaterRevision: 0,
     })
@@ -125,12 +131,29 @@ describe('LINE command', () => {
         expect(drawn.active?.step.kept?.entities?.creates).toHaveLength(3)
     })
 
-    it('draws on the current layer with the default properties', () => {
-        const [line] = drawLine([point(0, 0), point(1, 1), enter]).history
-            .document.entities
+    it.each([
+        { state: 'locked', layer: { ...walls, locked: true } },
+        { state: 'hidden', layer: { ...walls, visible: false } },
+    ])('refuses to start on a $state current layer', ({ state, layer }) => {
+        const drawing = { ...document, defaults, layers: [zero, layer] }
+        const session = drawLine([], drawing)
 
-        expect(line).toMatchObject({
-            ...document.defaults,
+        expect(session.active).toBeUndefined()
+        expect(session.message).toBe(`The current layer "Walls" is ${state}.`)
+        expect(session.history.document).toEqual(drawing)
+        expect(session.ids).toBe(nextIdState)
+    })
+
+    it('draws on the current layer even when another layer is locked and hidden', () => {
+        const drawing = {
+            ...document,
+            defaults,
+            layers: [{ ...zero, locked: true, visible: false }, walls],
+        }
+        const done = drawLine([point(0, 0), point(1, 1), enter], drawing)
+
+        expect(done.history.document.entities[0]).toMatchObject({
+            ...drawing.defaults,
             id: 'entity:line:2',
         })
     })

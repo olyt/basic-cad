@@ -31,7 +31,7 @@ function samePoint(a: Vector2, b: Vector2): boolean {
     return a.x === b.x && a.y === b.y
 }
 
-/** Refuses a point with a message. */
+/** Refuses to start or accept a point with a message. */
 function rejected(message: string): CommandOutcome {
     return { kind: 'rejected', message }
 }
@@ -103,12 +103,26 @@ function pointStep(drawing: LineDrawing): CommandStep {
     }
 }
 
-/** LINE: each point after the first adds a separate line; Enter or Escape keeps them all as one undo step. */
+/** Each point after the first adds a separate line. Enter or Escape keeps them all as one undo step. */
 export const lineCommand: Command = {
     name: 'Line',
     alias: 'L',
-    start: ({ document }) => ({
-        kind: 'next',
-        step: pointStep({ properties: document.defaults, segments: [] }),
-    }),
+    start({ document }) {
+        const { layers, defaults } = document
+        // Document admission guarantees an unfrozen current layer.
+        const layer = layers.find(({ id }) => id === defaults.layerId)!
+
+        if (layer.locked) {
+            return rejected(`The current layer "${layer.name}" is locked.`)
+        }
+
+        if (!layer.visible) {
+            return rejected(`The current layer "${layer.name}" is hidden.`)
+        }
+
+        return {
+            kind: 'next',
+            step: pointStep({ properties: defaults, segments: [] }),
+        }
+    },
 }
