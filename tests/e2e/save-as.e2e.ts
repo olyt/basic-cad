@@ -4,14 +4,33 @@ import { currentDrawing } from './drawing'
 import { openFile } from './open-file'
 import { enter, typeLine } from './typing'
 
+test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+        Reflect.deleteProperty(window, 'showSaveFilePicker')
+    })
+})
+
 /** Presses Save As and waits for the download it starts. */
 async function saveAs(page: Page): Promise<Download> {
     const download = page.waitForEvent('download')
 
-    await page.getByRole('button', { name: 'Save As' }).click()
+    await page.getByRole('button', { name: 'Save As', exact: true }).click()
 
     return download
 }
+
+test('Ctrl/Cmd+S downloads a copy when the file picker is unavailable', async ({
+    page,
+}) => {
+    await page.goto('/')
+    await typeLine(page)
+
+    const download = page.waitForEvent('download')
+
+    await page.keyboard.press('ControlOrMeta+S')
+    expect((await download).suggestedFilename()).toBe('untitled.dxf')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+})
 
 test('downloads a new drawing as untitled.dxf that opens again, never claiming it is saved', async ({
     page,

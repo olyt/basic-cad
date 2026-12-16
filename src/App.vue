@@ -10,54 +10,47 @@ import {
     type CommandSession,
 } from './commands/command-session'
 import { type Vector2 } from './geometry/vector'
-import CommandLine from './ui/CommandLine.vue'
-import CommandToolbar from './ui/CommandToolbar.vue'
-import DrawingViewport from './ui/DrawingViewport.vue'
+import { type WorldPick } from './viewport/hit-test'
+
+import CommandLine from './ui/commands/components/CommandLine.vue'
+import CommandToolbar from './ui/commands/components/CommandToolbar.vue'
+
+import DrawingViewport from './ui/editor/components/DrawingViewport.vue'
+import StatusBar from './ui/editor/components/StatusBar.vue'
 import {
     clickViewport,
     createEditorSession,
-    prepareForSave,
     sessionScene,
-} from './ui/editor-session'
-import FilePicker from './ui/FilePicker.vue'
-import ImportReportDialog from './ui/ImportReportDialog.vue'
-import NoticeBar from './ui/NoticeBar.vue'
+} from './ui/editor/editor-session'
+import { exposeTestHook } from './ui/editor/test-hook'
+
+import FilePicker from './ui/files/components/FilePicker.vue'
+import ImportReportDialog from './ui/files/components/ImportReportDialog.vue'
+import NoticeBar from './ui/files/components/NoticeBar.vue'
 import {
     readDrawing,
     type DrawingDetails,
     type DrawingNotice,
     type PickedDrawing,
-} from './ui/open-drawing'
-import { saveAsDownload } from './ui/save-as'
-import StatusBar from './ui/StatusBar.vue'
-import { exposeTestHook } from './ui/test-hook'
-import {
-    downloadStatus,
-    hasUnsavedChanges,
-    startBaseline,
-    useUnsavedTitle,
-} from './ui/unsaved-changes'
-import { type WorldPick } from './viewport/hit-test'
+} from './ui/files/open-drawing'
+import { useUnsavedTitle } from './ui/files/unsaved-changes'
+import { useDrawingSave } from './ui/files/use-drawing-save'
 
 const cursor = shallowRef<Vector2>()
 const session = shallowRef(createEditorSession())
-const baseline = shallowRef(startBaseline(session.value.history.document))
-const pendingChanges = computed(
-    () => session.value.active?.step.kept !== undefined,
-)
-const unsaved = computed(
-    () =>
-        pendingChanges.value ||
-        hasUnsavedChanges(session.value.history.document, baseline.value),
-)
 const picked = shallowRef<PickedDrawing>()
 const notice = shallowRef<DrawingNotice>()
-const fileName = shallowRef<string>()
-const download = computed(() =>
-    pendingChanges.value
-        ? undefined
-        : downloadStatus(session.value.history.document, baseline.value),
-)
+const { save, saveAs, resetSave, saving, unsaved, fileStatus, diskSave } =
+    useDrawingSave(session, (report) => {
+        // A late save error must not replace a newer Open confirmation.
+        if (picked.value || pendingRead) {
+            session.value = { ...session.value, message: report.title }
+
+            return
+        }
+
+        showReport({ report })
+    })
 const scene = computed(() => sessionScene(session.value))
 const viewport =
     useTemplateRef<InstanceType<typeof DrawingViewport>>('viewport')
@@ -74,9 +67,8 @@ function replaceDrawing(
 ): void {
     pendingRead = undefined
     session.value = next
-    baseline.value = startBaseline(next.history.document)
     notice.value = details.notice
-    fileName.value = details.fileName
+    resetSave(details.fileName)
 }
 
 /** Replaces the drawing with a new, empty millimeter one. */
@@ -88,29 +80,6 @@ function newDrawing(): void {
 function showReport(drawing: PickedDrawing): void {
     pendingRead = undefined
     picked.value = drawing
-}
-
-/** Downloads a DXF copy of the drawing, or shows why it can't. */
-function saveAs(): void {
-    session.value = prepareForSave(session.value)
-
-    if (session.value.readOnly || session.value.active !== undefined) {
-        return
-    }
-
-    const saved = saveAsDownload({
-        document: session.value.history.document,
-        baseline: baseline.value,
-        fileName: fileName.value,
-    })
-
-    if ('report' in saved) {
-        showReport({ report: saved.report })
-
-        return
-    }
-
-    baseline.value = saved.baseline
 }
 
 /** Ignore an earlier read even if it finishes while the new picker is open. */
@@ -188,8 +157,11 @@ function zoomExtents(): void {
         :can-undo="canUndo(session)"
         :can-redo="canRedo(session)"
         :read-only="session.readOnly"
+        :disk-save="diskSave"
+        :saving="saving"
         @new-drawing="newDrawing"
         @open-file="chooseFile"
+        @save="save"
         @save-as="saveAs"
         @start="start"
         @undo="undo"
@@ -206,8 +178,9 @@ function zoomExtents(): void {
         :session="session"
         :paused="picked !== undefined"
         @change="session = $event"
+        @save="save"
     />
-    <StatusBar :cursor="cursor" :download="download" :unsaved="unsaved" />
+    <StatusBar :cursor="cursor" :file-status="fileStatus" :unsaved="unsaved" />
     <FilePicker ref="picker" @pick="readFile" />
     <ImportReportDialog
         v-if="picked"

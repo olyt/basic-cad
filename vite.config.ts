@@ -6,6 +6,7 @@ const uiTests = 'src/ui/**/*.test.ts'
 export default defineConfig({
     // Relative, so the build loads its files from any GitHub Pages path.
     base: './',
+    resolve: { tsconfigPaths: true },
     plugins: [vue()],
     test: {
         environment: 'node',

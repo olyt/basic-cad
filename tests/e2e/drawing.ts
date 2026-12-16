@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { type DrawingDocument } from '../../src/document/schema'
-import { type TestHook } from '../../src/ui/test-hook'
+import { type TestHook } from '../../src/ui/editor/test-hook'
 
 /** The app's current drawing, read through its test hook. */
 export async function currentDrawing(page: Page): Promise<DrawingDocument> {
