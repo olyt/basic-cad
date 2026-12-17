@@ -1,13 +1,7 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { currentDrawing } from './drawing'
 import { enter, typeLine } from './typing'
-
-async function answerWarning(page: Page, action: 'dismiss' | 'accept') {
-    const dialog = await page.waitForEvent('dialog')
-
-    await dialog[action]()
-    expect(dialog.type()).toBe('beforeunload')
-}
+import { answerWarning } from './unload-warning'
 
 test('cancelling reload keeps the drawing and undoing the edit removes the warning', async ({
     page,

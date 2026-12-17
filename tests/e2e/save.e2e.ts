@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { openFile } from './open-file'
 import { typeLine } from './typing'
+import { answerWarning } from './unload-warning'
 
 interface FileCopy {
     name: string
@@ -105,6 +106,35 @@ test('closing a file saves only the revision captured before a later edit', asyn
     await expect(page).toHaveTitle('* basic-cad')
     await page.keyboard.press('ControlOrMeta+Z')
     await expect(page).toHaveTitle('basic-cad')
+})
+
+test('reloading warns during a write, even with no unsaved changes', async ({
+    page,
+}) => {
+    let finish!: () => void
+    const closed = new Promise<void>((resolve) => (finish = resolve))
+    const { writes, save } = await start(page, closed)
+
+    await save.click()
+    await expect.poll(() => writes.length).toBe(1)
+    await expect(page).toHaveTitle('basic-cad')
+    await Promise.all([
+        answerWarning(page, 'dismiss'),
+        page.evaluate(() => location.reload()),
+    ])
+
+    finish()
+    await expect(page.getByText('Saved: plan-1.dxf')).toBeVisible()
+
+    const dialogs: string[] = []
+
+    page.on('dialog', (dialog) => {
+        dialogs.push(dialog.type())
+
+        return dialog.accept()
+    })
+    await page.reload()
+    expect(dialogs).toEqual([])
 })
 
 test('a late save moves focus to Cancel if Open would now discard changes', async ({

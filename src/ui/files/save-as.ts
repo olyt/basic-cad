@@ -16,8 +16,20 @@ export interface SaveRequest {
     readonly destination?: FileSystemFileHandle | DxfPicker
 }
 
-type SaveResult =
-    { readonly baseline: SaveBaseline } | { readonly report: ImportReport }
+interface SaveFailure {
+    readonly report: ImportReport
+    /** Whether the failed save may have emptied the only saved copy. */
+    readonly savedCopyLost?: boolean
+}
+
+type SaveResult = { readonly baseline: SaveBaseline } | SaveFailure
+
+interface SaveTarget {
+    name: string
+    readonly download: boolean
+    /** The file just chosen in the picker, which empties it if it already exists. */
+    picked?: FileSystemFileHandle
+}
 
 /** Keeps a DXF name as written, replacing other extensions because Open accepts files by content. */
 function dxfName(fileName?: string): string {
@@ -33,10 +45,21 @@ function dxfName(fileName?: string): string {
     return base.toLowerCase().endsWith('.dxf') ? base : `${base}.dxf`
 }
 
+/** What a failed save left behind. */
+function failureSummary({ download, picked }: SaveTarget): string {
+    if (download) {
+        return 'Nothing was downloaded.'
+    }
+
+    return picked
+        ? 'The drawing could not be saved. If the file already existed, it may now be empty.'
+        : 'The drawing could not be saved.'
+}
+
 function saveFailure(
-    target: { name: string; download: boolean },
+    target: SaveTarget,
     messages: readonly string[],
-): SaveResult {
+): SaveFailure {
     const notes = messages.map((message) => ({
         kind: 'unsupported' as const,
         message,
@@ -45,12 +68,26 @@ function saveFailure(
     return {
         report: {
             title: `Can't save ${target.name}`,
-            summary: target.download
-                ? 'Nothing was downloaded.'
-                : 'The drawing could not be saved.',
+            summary: failureSummary(target),
             sections: reportSections(notes),
         },
     }
+}
+
+/** Without a confirmed file, the picked one may be the original the drawing was opened from. */
+async function losesSavedCopy(
+    picked?: FileSystemFileHandle,
+    saved?: FileSystemFileHandle,
+): Promise<boolean> {
+    if (picked === undefined) {
+        return false
+    }
+
+    if (saved === undefined) {
+        return true
+    }
+
+    return saved.isSameEntry(picked).catch(() => true)
 }
 
 /** Capture one revision before opening the picker. Cancelling leaves the current destination alone. */
@@ -58,7 +95,8 @@ export async function saveDrawing(
     request: SaveRequest,
 ): Promise<SaveResult | undefined> {
     const { document, baseline, destination } = request
-    const target = {
+    const picks = typeof destination === 'function'
+    const target: SaveTarget = {
         name: dxfName(baseline.file?.name ?? request.fileName),
         download: destination === undefined,
     }
@@ -72,18 +110,7 @@ export async function saveDrawing(
             )
         }
 
-        // Show the picker during the user gesture, before serializing a large drawing.
-        const file =
-            typeof destination === 'function'
-                ? await destination(target.name)
-                : destination
-
-        if (!target.download && file === undefined) {
-            return undefined
-        }
-
-        target.name = file?.name ?? target.name
-
+        // Choosing an existing file empties it, so the DXF must be ready first.
         const written = writeDxf({
             ...document,
             currentLayerId: document.defaults.layerId,
@@ -95,6 +122,15 @@ export async function saveDrawing(
                 written.rejections.map(({ message }) => message),
             )
         }
+
+        const file = picks ? await destination(target.name) : destination
+
+        if (!target.download && file === undefined) {
+            return undefined
+        }
+
+        target.name = file?.name ?? target.name
+        target.picked = picks ? file : undefined
 
         if (file === undefined) {
             downloadDxf(target.name, written.text)
@@ -113,6 +149,9 @@ export async function saveDrawing(
 
         return { baseline: { ...baseline, markers, file } }
     } catch (error) {
-        return saveFailure(target, [String(error)])
+        return {
+            ...saveFailure(target, [String(error)]),
+            savedCopyLost: await losesSavedCopy(target.picked, baseline.file),
+        }
     }
 }

@@ -84,10 +84,10 @@ function warnBeforeUnload(event: BeforeUnloadEvent): void {
     event.returnValue = true
 }
 
-/** Leave clean drawings eligible for the browser's back/forward cache. */
-export function useUnloadWarning(unsaved: () => boolean): void {
+/** Listens only while leaving would lose work, so clean drawings stay eligible for the browser's back/forward cache. */
+export function useUnloadWarning(losesWork: () => boolean): void {
     watchEffect((onCleanup) => {
-        if (!unsaved()) {
+        if (!losesWork()) {
             return
         }
 

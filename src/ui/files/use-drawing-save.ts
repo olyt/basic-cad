@@ -18,14 +18,15 @@ export function useDrawingSave(
     const drawing = computed(() => session.value.history.document)
     const baseline = shallowRef(startBaseline(drawing.value))
     const saving = shallowRef(false)
-    const failedRevision = shallowRef<number>()
+    // After a failed write, no file is known to hold any revision.
+    const unconfirmed = shallowRef(false)
     const pending = computed(
         () => session.value.active?.step.kept !== undefined,
     )
     const unsaved = computed(
         () =>
             pending.value ||
-            failedRevision.value === drawing.value.revision ||
+            unconfirmed.value ||
             hasUnsavedChanges(drawing.value, baseline.value),
     )
     const fileStatus = computed(() => {
@@ -47,7 +48,7 @@ export function useDrawingSave(
 
     function resetSave(name?: string): void {
         baseline.value = startBaseline(drawing.value)
-        failedRevision.value = undefined
+        unconfirmed.value = false
         fileName = name
     }
 
@@ -84,13 +85,16 @@ export function useDrawingSave(
 
             if ('report' in result) {
                 // A failed rewrite cannot confirm even a previously clean revision.
-                if (destination && !hasUnsavedChanges(document, before)) {
-                    failedRevision.value = document.revision
+                const failedClean =
+                    destination && !hasUnsavedChanges(document, before)
+
+                if (failedClean || result.savedCopyLost) {
+                    unconfirmed.value = true
                 }
 
                 onError(result.report)
             } else {
-                failedRevision.value = undefined
+                unconfirmed.value = false
                 baseline.value = result.baseline
             }
         } finally {

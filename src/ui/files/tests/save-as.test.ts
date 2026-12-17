@@ -175,11 +175,11 @@ describe('Save As by download', () => {
         })
     })
 
-    it('leaves the selected file alone if the DXF writer refuses the drawing', async () => {
+    it('never opens the picker if the DXF writer refuses the drawing', async () => {
         const { document, baseline } = drawnLine()
-        const file = { name: 'floor.dxf', createWritable: vi.fn() }
+        const pick = vi.fn()
 
-        vi.stubGlobal('showSaveFilePicker', async () => file)
+        vi.stubGlobal('showSaveFilePicker', pick)
 
         const result = await saveDrawing({
             document: { ...document, layers: [] },
@@ -188,7 +188,7 @@ describe('Save As by download', () => {
         })
 
         expect(result).toHaveProperty('report')
-        expect(file.createWritable).not.toHaveBeenCalled()
+        expect(pick).not.toHaveBeenCalled()
         expect(downloadDxf).not.toHaveBeenCalled()
     })
 })

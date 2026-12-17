@@ -71,7 +71,8 @@ let pendingRead: Promise<PickedDrawing> | undefined
 
 exposeTestHook({ drawing: () => session.value.history.document })
 useUnsavedTitle(() => unsaved.value)
-useUnloadWarning(() => unsaved.value)
+// Leaving during a write can leave the chosen file empty.
+useUnloadWarning(() => unsaved.value || saving.value)
 
 /** Replaces the drawing, starting with no unsaved changes, with its notice and file name if it has them. */
 function replaceDrawing(

@@ -19,8 +19,19 @@ function destination(name: string) {
         abort: vi.fn().mockResolvedValue(undefined),
     }
 
-    return { name, createWritable: vi.fn().mockResolvedValue(stream), stream }
+    return {
+        name,
+        createWritable: vi.fn().mockResolvedValue(stream),
+        isSameEntry: vi.fn(async (other: { name: string }) => {
+            return other.name === name
+        }),
+        stream,
+    }
 }
+
+const MAY_BE_EMPTY = expect.objectContaining({
+    summary: expect.stringContaining('it may now be empty'),
+})
 
 function editor() {
     const session = shallowRef(createEditorSession('disk'))
@@ -136,6 +147,95 @@ describe('saving to disk', () => {
             expect(file.createWritable).toHaveBeenCalledTimes(2)
         },
     )
+
+    it('trusts no revision after failing to overwrite the saved file, until a retry succeeds', async () => {
+        const {
+            save,
+            saveAs,
+            draw,
+            file,
+            pick,
+            failed,
+            unsaved,
+            session,
+            fileStatus,
+        } = editor()
+        const again = destination(file.name)
+
+        await save()
+        draw()
+        again.stream.write.mockRejectedValueOnce(new Error('Disk full'))
+        pick.mockResolvedValueOnce(again)
+        await saveAs()
+        expect(failed).toHaveBeenCalledWith(MAY_BE_EMPTY)
+
+        session.value = undoSession(session.value)
+        expect(unsaved.value).toBe(true)
+        expect(fileStatus.value).toBe(file.name)
+
+        await save()
+        expect(file.createWritable).toHaveBeenCalledTimes(2)
+        expect(unsaved.value).toBe(false)
+        expect(fileStatus.value).toBe(`Saved: ${file.name}`)
+    })
+
+    it('trusts no revision if it cannot tell whether the saved file was picked', async () => {
+        const { save, saveAs, draw, file, pick, unsaved, session } = editor()
+        const other = destination('other.dxf')
+
+        await save()
+        draw()
+        file.isSameEntry.mockRejectedValueOnce(new Error('Unavailable'))
+        other.stream.write.mockRejectedValueOnce(new Error('Disk full'))
+        pick.mockResolvedValueOnce(other)
+        await saveAs()
+        session.value = undoSession(session.value)
+        expect(unsaved.value).toBe(true)
+    })
+
+    it('keeps an opened drawing unsaved after a failed first save, even once the edit is undone', async () => {
+        const { save, resetSave, draw, file, failed, unsaved, session } =
+            editor()
+
+        resetSave('floor.dxf')
+        draw()
+        file.stream.close.mockRejectedValueOnce(new Error('Disk full'))
+        await save()
+        expect(failed).toHaveBeenCalledWith(MAY_BE_EMPTY)
+
+        session.value = undoSession(session.value)
+        expect(unsaved.value).toBe(true)
+
+        resetSave()
+        expect(unsaved.value).toBe(false)
+    })
+
+    it('still trusts the saved file after a failed Save, which leaves it intact', async () => {
+        const { save, draw, file, failed, unsaved, session } = editor()
+
+        await save()
+        draw()
+        file.stream.write.mockRejectedValueOnce(new Error('Disk full'))
+        await save()
+        expect(failed).toHaveBeenCalledOnce()
+        expect(failed).not.toHaveBeenCalledWith(MAY_BE_EMPTY)
+        expect(unsaved.value).toBe(true)
+
+        session.value = undoSession(session.value)
+        expect(unsaved.value).toBe(false)
+    })
+
+    it('marks a clean drawing unsaved when saving it again fails', async () => {
+        const { save, file, unsaved } = editor()
+
+        await save()
+        file.createWritable.mockRejectedValueOnce(new Error('File removed'))
+        await save()
+        expect(unsaved.value).toBe(true)
+
+        await save()
+        expect(unsaved.value).toBe(false)
+    })
 
     it('keeps a denied write unsaved and retries with a fresh picker', async () => {
         const { pick, file, save, failed, unsaved } = editor()
