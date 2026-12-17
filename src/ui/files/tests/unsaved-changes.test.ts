@@ -17,6 +17,7 @@ import {
     pageTitle,
     recordDownload,
     startBaseline,
+    useUnloadWarning,
     useUnsavedTitle,
 } from '../unsaved-changes'
 
@@ -140,5 +141,32 @@ describe('unsaved changes', () => {
         await nextTick()
         expect(page.title).toBe('* basic-cad')
         scope.stop()
+    })
+
+    it('listens for unload only while dirty and removes the listener on unmount', async () => {
+        const page = new EventTarget()
+        const added = vi.spyOn(page, 'addEventListener')
+        const unsaved = ref(false)
+        const scope = effectScope()
+        const leave = () =>
+            page.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+
+        vi.stubGlobal('window', page)
+        scope.run(() => useUnloadWarning(() => unsaved.value))
+        expect(added).not.toHaveBeenCalled()
+
+        unsaved.value = true
+        await nextTick()
+        expect(leave()).toBe(false)
+
+        unsaved.value = false
+        await nextTick()
+        expect(leave()).toBe(true)
+
+        unsaved.value = true
+        await nextTick()
+        expect(leave()).toBe(false)
+        scope.stop()
+        expect(leave()).toBe(true)
     })
 })

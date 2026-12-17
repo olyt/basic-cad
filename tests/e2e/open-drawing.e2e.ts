@@ -95,7 +95,11 @@ test('opens a DXF file after showing its report, fitted in the view', async ({
     await page.keyboard.press('ControlOrMeta+Z')
     expect(await currentDrawing(page)).toEqual(before)
 
-    await dialog.getByRole('button', { name: 'Open' }).click()
+    await expect(dialog).toContainText('unsaved changes')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await dialog
+        .getByRole('button', { name: 'Discard and open', exact: true })
+        .click()
     await expect(dialog).toBeHidden()
 
     const { entities, units } = await currentDrawing(page)
@@ -139,6 +143,9 @@ test('leaves the drawing alone when the file is cancelled or can’t open', asyn
 
     await openFile(page, UNSUPPORTED)
     await expect(dialog).toContainText('Open unsupported-content.dxf')
+    await expect(
+        dialog.getByRole('button', { name: 'Discard and open read-only' }),
+    ).toBeVisible()
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(dialog).toBeHidden()
 
@@ -148,6 +155,7 @@ test('leaves the drawing alone when the file is cancelled or can’t open', asyn
         buffer: Buffer.from('not a DXF'),
     })
     await expect(dialog).toContainText("Can't open broken.dxf")
+    await expect(dialog).not.toContainText('unsaved changes')
     await expect(
         dialog.getByRole('button', { name: 'Open', exact: true }),
     ).toHaveCount(0)
@@ -246,5 +254,8 @@ test('imports what a preview shows as a new drawing that keeps its report', asyn
     await expect(dialog).toBeHidden()
 
     await page.getByRole('button', { name: 'New', exact: true }).click()
+    await dialog
+        .getByRole('button', { name: 'Discard and start a new drawing' })
+        .click()
     await expect(notice.getByRole('button')).toHaveCount(0)
 })

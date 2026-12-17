@@ -77,3 +77,23 @@ export function useUnsavedTitle(unsaved: () => boolean): void {
         document.title = pageTitle(unsaved())
     })
 }
+
+function warnBeforeUnload(event: BeforeUnloadEvent): void {
+    event.preventDefault()
+    // Older browsers also require a truthy return value.
+    event.returnValue = true
+}
+
+/** Leave clean drawings eligible for the browser's back/forward cache. */
+export function useUnloadWarning(unsaved: () => boolean): void {
+    watchEffect((onCleanup) => {
+        if (!unsaved()) {
+            return
+        }
+
+        window.addEventListener('beforeunload', warnBeforeUnload)
+        onCleanup(() =>
+            window.removeEventListener('beforeunload', warnBeforeUnload),
+        )
+    })
+}

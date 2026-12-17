@@ -1,13 +1,28 @@
 <script setup lang="ts">
-import { onMounted, useTemplateRef } from 'vue'
+import { computed, onMounted, useTemplateRef, watch } from 'vue'
 import { type ImportReport } from '../import-report'
 
-defineProps<{ report: ImportReport }>()
-
+const props = defineProps<{ report: ImportReport; unsaved?: boolean }>()
 const emit = defineEmits<{ open: []; cancel: [] }>()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
+const cancel = useTemplateRef<HTMLButtonElement>('cancel')
+const discardsChanges = computed(() => props.unsaved && !!props.report.action)
+const actionLabel = computed(() => {
+    const { action } = props.report
+
+    return action && props.unsaved
+        ? `Discard and ${action.toLowerCase()}`
+        : action
+})
 
 onMounted(() => dialog.value?.showModal())
+
+// A save can finish after Undo while this dialog is already open.
+watch(discardsChanges, (warn) => {
+    if (warn) {
+        cancel.value?.focus()
+    }
+})
 </script>
 
 <template>
@@ -15,11 +30,15 @@ onMounted(() => dialog.value?.showModal())
         ref="dialog"
         class="report"
         aria-labelledby="import-report-title"
+        :aria-describedby="discardsChanges ? 'discard-warning' : undefined"
         @close="emit('cancel')"
     >
         <h2 id="import-report-title" class="title">{{ report.title }}</h2>
+        <p v-if="discardsChanges" id="discard-warning" class="warning">
+            You will lose unsaved changes to the current drawing.
+        </p>
         <p class="summary">{{ report.summary }}</p>
-        <div class="sections">
+        <div v-if="report.sections.length" class="sections">
             <details
                 v-for="{ kind, title, lines } in report.sections"
                 :key="kind"
@@ -33,9 +52,10 @@ onMounted(() => dialog.value?.showModal())
         </div>
         <div class="actions">
             <button
+                ref="cancel"
                 type="button"
                 class="action"
-                :autofocus="!report.action"
+                :autofocus="!report.action || discardsChanges"
                 @click="emit('cancel')"
             >
                 {{ report.action ? 'Cancel' : 'Close' }}
@@ -44,10 +64,10 @@ onMounted(() => dialog.value?.showModal())
                 v-if="report.action"
                 type="button"
                 class="action primary"
-                autofocus
+                :autofocus="!discardsChanges"
                 @click="emit('open')"
             >
-                {{ report.action }}
+                {{ actionLabel }}
             </button>
         </div>
     </dialog>
@@ -86,6 +106,11 @@ onMounted(() => dialog.value?.showModal())
 
 .summary {
     margin: 0;
+}
+
+.warning {
+    margin: 0;
+    color: #e8b36a;
 }
 
 .sections {

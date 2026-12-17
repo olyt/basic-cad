@@ -60,7 +60,10 @@ test('downloads a new drawing as untitled.dxf that opens again, never claiming i
         mimeType: 'application/dxf',
         buffer,
     })
-    await page.getByRole('dialog').getByRole('button', { name: 'Open' }).click()
+    await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Discard and open' })
+        .click()
 
     const reopened = await currentDrawing(page)
 

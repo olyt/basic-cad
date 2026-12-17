@@ -79,6 +79,9 @@ test('Save reuses the destination chosen by Ctrl/Cmd+S and then Save As', async 
     ])
     expect(writes[1]?.text.match(/^LINE$/gm)).toHaveLength(2)
     expect(writes[3]?.text.match(/^LINE$/gm)).toHaveLength(1)
+    await page.getByRole('button', { name: 'New' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByText('Saved: plan-2.dxf')).toBeHidden()
 })
 
 test('closing a file saves only the revision captured before a later edit', async ({
@@ -102,6 +105,30 @@ test('closing a file saves only the revision captured before a later edit', asyn
     await expect(page).toHaveTitle('* basic-cad')
     await page.keyboard.press('ControlOrMeta+Z')
     await expect(page).toHaveTitle('basic-cad')
+})
+
+test('a late save moves focus to Cancel if Open would now discard changes', async ({
+    page,
+}) => {
+    let finish!: () => void
+    const closed = new Promise<void>((resolve) => (finish = resolve))
+    const { writes, save } = await start(page, closed)
+    const dialog = page.getByRole('dialog')
+
+    await typeLine(page)
+    await save.click()
+    await expect.poll(() => writes.length).toBe(1)
+    await page.keyboard.press('ControlOrMeta+Z')
+    await expect(page).toHaveTitle('basic-cad')
+    await openFile(page, 'fixtures/dxf/r2000/ezdxf/primitives-mm.dxf')
+    await expect(dialog.getByRole('button', { name: 'Open' })).toBeFocused()
+
+    finish()
+    await expect(dialog).toContainText('unsaved changes')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeHidden()
+    await expect(page).toHaveTitle('* basic-cad')
 })
 
 test('a read-only preview blocks both buttons and consumes Ctrl+S', async ({

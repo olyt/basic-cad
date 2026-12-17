@@ -33,17 +33,29 @@ import {
     type DrawingNotice,
     type PickedDrawing,
 } from './ui/files/open-drawing'
-import { useUnsavedTitle } from './ui/files/unsaved-changes'
+import { useUnloadWarning, useUnsavedTitle } from './ui/files/unsaved-changes'
 import { useDrawingSave } from './ui/files/use-drawing-save'
 
 const cursor = shallowRef<Vector2>()
 const session = shallowRef(createEditorSession())
-const picked = shallowRef<PickedDrawing>()
+const pendingDialog = shallowRef<PickedDrawing | 'new'>()
+const report = computed(() => {
+    if (pendingDialog.value === 'new') {
+        return {
+            title: 'Start a new drawing?',
+            summary: 'The new drawing will be empty and use millimeters.',
+            action: 'Start a new drawing',
+            sections: [],
+        }
+    }
+
+    return pendingDialog.value?.report
+})
 const notice = shallowRef<DrawingNotice>()
 const { save, saveAs, resetSave, saving, unsaved, fileStatus, diskSave } =
     useDrawingSave(session, (report) => {
         // A late save error must not replace a newer Open confirmation.
-        if (picked.value || pendingRead) {
+        if (pendingDialog.value || pendingRead) {
             session.value = { ...session.value, message: report.title }
 
             return
@@ -59,6 +71,7 @@ let pendingRead: Promise<PickedDrawing> | undefined
 
 exposeTestHook({ drawing: () => session.value.history.document })
 useUnsavedTitle(() => unsaved.value)
+useUnloadWarning(() => unsaved.value)
 
 /** Replaces the drawing, starting with no unsaved changes, with its notice and file name if it has them. */
 function replaceDrawing(
@@ -71,15 +84,21 @@ function replaceDrawing(
     resetSave(details.fileName)
 }
 
-/** Replaces the drawing with a new, empty millimeter one. */
 function newDrawing(): void {
+    if (unsaved.value) {
+        pendingRead = undefined
+        pendingDialog.value = 'new'
+
+        return
+    }
+
     replaceDrawing(createEditorSession())
 }
 
 /** A new report takes precedence over any file still being read. */
 function showReport(drawing: PickedDrawing): void {
     pendingRead = undefined
-    picked.value = drawing
+    pendingDialog.value = drawing
 }
 
 /** Ignore an earlier read even if it finishes while the new picker is open. */
@@ -101,16 +120,21 @@ async function readFile(file: File): Promise<void> {
     }
 }
 
-/** Closes the import report. */
 function closeReport(): void {
-    picked.value = undefined
+    pendingDialog.value = undefined
 }
 
-/** Replaces the drawing with the one in the import report, fitted in the viewport. */
-async function openDrawing(): Promise<void> {
-    const opened = picked.value
+/** New keeps the camera. Open and Import fit the replacement drawing. */
+async function confirmReplacement(): Promise<void> {
+    const opened = pendingDialog.value
 
     closeReport()
+
+    if (opened === 'new') {
+        replaceDrawing(createEditorSession())
+
+        return
+    }
 
     if (opened?.session === undefined) {
         return
@@ -176,16 +200,17 @@ function zoomExtents(): void {
     />
     <CommandLine
         :session="session"
-        :paused="picked !== undefined"
+        :paused="report !== undefined"
         @change="session = $event"
         @save="save"
     />
     <StatusBar :cursor="cursor" :file-status="fileStatus" :unsaved="unsaved" />
     <FilePicker ref="picker" @pick="readFile" />
     <ImportReportDialog
-        v-if="picked"
-        :report="picked.report"
-        @open="openDrawing"
+        v-if="report"
+        :report="report"
+        :unsaved="unsaved"
+        @open="confirmReplacement"
         @cancel="closeReport"
     />
 </template>
