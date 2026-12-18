@@ -1,4 +1,4 @@
-import { type DrawingDocument } from '@/document/schema'
+import { type DrawingDocument } from '@/document/model/schema'
 
 /** What browser tests can read from the running app. */
 export interface TestHook {

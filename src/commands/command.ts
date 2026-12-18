@@ -1,8 +1,11 @@
-import { type ChangeSet, type RecordChanges } from '../document/change-set'
-import { type EntityId } from '../document/id'
-import { type DrawingDocument, type Entity } from '../document/schema'
-import { type Curve } from '../geometry/curve'
-import { type Vector2 } from '../geometry/vector'
+import {
+    type ChangeSet,
+    type RecordChanges,
+} from '../document/changes/change-set'
+import { type EntityId } from '../document/model/id'
+import { type DrawingDocument, type Entity } from '../document/model/schema'
+import { type Curve } from '../geometry/curves/curve'
+import { type Vector2 } from '../geometry/math/vector'
 
 export type CommandInputKind = 'point' | 'enter'
 

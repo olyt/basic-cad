@@ -5,8 +5,8 @@ import {
     getSaveStatus,
     markExported,
     type SaveMarkers,
-} from '@/document/save-markers'
-import { type DrawingDocument } from '@/document/schema'
+} from '@/document/history/save-markers'
+import { type DrawingDocument } from '@/document/model/schema'
 
 const APP_NAME = 'basic-cad'
 

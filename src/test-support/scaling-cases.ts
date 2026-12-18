@@ -3,13 +3,13 @@ import {
     type Circle,
     type Line,
     type Polyline,
-} from '../geometry/curve'
+} from '../geometry/curves/curve'
 import {
     type LineDomain,
     type LineOperand,
-} from '../geometry/line-intersection'
-import { segmentEndpoints } from '../geometry/segment'
-import { type Vector2 } from '../geometry/vector'
+} from '../geometry/intersection/line-intersection'
+import { segmentEndpoints } from '../geometry/curves/segment'
+import { type Vector2 } from '../geometry/math/vector'
 import { seededRandom } from './random'
 
 export interface ScalingCase {

@@ -13,17 +13,20 @@ if (!Number.isSafeInteger(iterations) || iterations < 1) {
     )
 }
 
-async function loadGeometry(server, directory) {
-    const names = [
-        'line-intersection',
-        'line-circle-intersection',
-        'circle-intersection',
-        'area',
-    ]
+const geometryModules = [
+    'geometry/intersection/line-intersection',
+    'geometry/intersection/line-circle-intersection',
+    'geometry/intersection/circle-intersection',
+    'geometry/queries/area',
+]
+// The frozen reference keeps the same file names in one folder.
+const referenceModules = geometryModules.map(
+    (path) => `test-support/fixed-scale/${path.split('/').at(-1)}`,
+)
+
+async function loadGeometry(server, paths) {
     const modules = await Promise.all(
-        names.map((name) =>
-            server.ssrLoadModule(`/src/${directory}/${name}.ts`),
-        ),
+        paths.map((path) => server.ssrLoadModule(`/src/${path}.ts`)),
     )
 
     return {
@@ -172,10 +175,10 @@ const server = await createServer({
 try {
     const [current, reference, curve, polyline, { seededRandom }] =
         await Promise.all([
-            loadGeometry(server, 'geometry'),
-            loadGeometry(server, 'test-support/fixed-scale'),
-            server.ssrLoadModule('/src/geometry/curve.ts'),
-            server.ssrLoadModule('/src/geometry/polyline.ts'),
+            loadGeometry(server, geometryModules),
+            loadGeometry(server, referenceModules),
+            server.ssrLoadModule('/src/geometry/curves/curve.ts'),
+            server.ssrLoadModule('/src/geometry/curves/polyline.ts'),
             server.ssrLoadModule('/src/test-support/random.ts'),
         ])
     const cases = benchmarkCases({ curve, polyline }, seededRandom(20261031))

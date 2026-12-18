@@ -1,6 +1,9 @@
-import { captureDocumentRevision, markSaved } from '@/document/save-markers'
-import { type DrawingDocument } from '@/document/schema'
-import { writeDxf } from '@/dxf-io/dxf-writer'
+import {
+    captureDocumentRevision,
+    markSaved,
+} from '@/document/history/save-markers'
+import { type DrawingDocument } from '@/document/model/schema'
+import { writeDxf } from '@/dxf-io/writer/dxf-writer'
 import { downloadDxf } from '@/file-io/download'
 import { writeDxfFile, type DxfPicker } from '@/file-io/save-file'
 import { reportSections, type ImportReport } from './import-report'

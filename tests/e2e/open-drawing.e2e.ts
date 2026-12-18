@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { currentDrawing } from './drawing'
-import { openFile } from './open-file'
-import { typeLine } from './typing'
+import { currentDrawing } from './helpers/drawing'
+import { openFile } from './helpers/open-file'
+import { typeLine } from './helpers/typing'
 
 const FIXTURES = 'fixtures/dxf/r2000/ezdxf'
 // Its box spans (1, 2) to (34, 8).

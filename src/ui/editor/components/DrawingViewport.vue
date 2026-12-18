@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { markRaw, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
-import { type Vector2 } from '@/geometry/vector'
+import { type Vector2 } from '@/geometry/math/vector'
 import { type WorldPick } from '@/viewport/hit-test'
 import { ViewportEngine, type Scene } from '@/viewport/viewport-engine'
 

@@ -1,6 +1,6 @@
-import { type DrawingDocument } from '@/document/schema'
-import { type DxfImportResult } from '@/dxf-io/import-drawing'
-import { type DxfImportNote } from '@/dxf-io/import-note'
+import { type DrawingDocument } from '@/document/model/schema'
+import { type DxfImportResult } from '@/dxf-io/import/import-drawing'
+import { type DxfImportNote } from '@/dxf-io/import/import-note'
 
 type NoteKind = DxfImportNote['kind']
 type RefusedDecision = Exclude<DxfImportResult['decision'], 'editable'>

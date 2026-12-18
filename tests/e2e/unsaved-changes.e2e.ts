@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { currentDrawing } from './drawing'
-import { enter, typeLine } from './typing'
-import { answerWarning } from './unload-warning'
+import { currentDrawing } from './helpers/drawing'
+import { enter, typeLine } from './helpers/typing'
+import { answerWarning } from './helpers/unload-warning'
 
 test('cancelling reload keeps the drawing and undoing the edit removes the warning', async ({
     page,

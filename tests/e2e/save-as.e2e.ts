@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Download, type Page } from '@playwright/test'
-import { currentDrawing } from './drawing'
-import { openFile } from './open-file'
-import { enter, typeLine } from './typing'
+import { currentDrawing } from './helpers/drawing'
+import { openFile } from './helpers/open-file'
+import { enter, typeLine } from './helpers/typing'
 
 test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {

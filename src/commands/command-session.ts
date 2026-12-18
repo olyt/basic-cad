@@ -3,10 +3,10 @@ import {
     redoHistory,
     undoHistory,
     type DocumentHistory,
-} from '../document/history'
-import { allocateId, type EntityId, type IdState } from '../document/id'
-import { type Entity } from '../document/schema'
-import { type Vector2 } from '../geometry/vector'
+} from '../document/history/history'
+import { allocateId, type EntityId, type IdState } from '../document/model/id'
+import { type Entity } from '../document/model/schema'
+import { type Vector2 } from '../geometry/math/vector'
 import {
     type Command,
     type CommandInput,

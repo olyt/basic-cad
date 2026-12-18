@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { typeLine } from './typing'
+import { typeLine } from './helpers/typing'
 
 /** A script or stylesheet the page loaded. */
 interface LoadedFile {

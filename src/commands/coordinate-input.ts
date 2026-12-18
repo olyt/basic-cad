@@ -1,4 +1,4 @@
-import { perpendicular, scale, type Vector2 } from '../geometry/vector'
+import { perpendicular, scale, type Vector2 } from '../geometry/math/vector'
 
 export type CoordinateInputKind = 'absolute' | 'relative' | 'invalid'
 

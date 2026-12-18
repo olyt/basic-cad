@@ -4,16 +4,16 @@ import {
     type Arc,
     type Polyline,
     type PolylineSegment,
-} from '../../geometry/curve'
+} from '../../geometry/curves/curve'
 import { integerCoordinate } from './exact'
-import { copyPolylineSegments } from '../../geometry/polyline'
-import { segmentEndpoints } from '../../geometry/segment'
+import { copyPolylineSegments } from '../../geometry/curves/polyline'
+import { segmentEndpoints } from '../../geometry/curves/segment'
 import {
     createModelTolerance,
     pointsCoincide,
     type ModelTolerance,
-} from '../../geometry/tolerance'
-import { type Vector2 } from '../../geometry/vector'
+} from '../../geometry/math/tolerance'
+import { type Vector2 } from '../../geometry/math/vector'
 
 function samePoint(first: Vector2, second: Vector2): boolean {
     return first.x === second.x && first.y === second.y

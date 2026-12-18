@@ -1,16 +1,16 @@
-import { type EntityId, type LayerId } from '../document/id'
+import { type EntityId, type LayerId } from '../document/model/id'
 import {
     type DrawingDocument,
     type Entity,
     type Layer,
-} from '../document/schema'
+} from '../document/model/schema'
 import {
     createSpatialIndex,
     type SpatialIndex,
-} from '../document/spatial-index'
-import { type BoundingBox } from '../geometry/bounds'
-import { closestPoint } from '../geometry/closest'
-import { type Vector2 } from '../geometry/vector'
+} from '../document/spatial/spatial-index'
+import { type BoundingBox } from '../geometry/queries/bounds'
+import { closestPoint } from '../geometry/queries/closest'
+import { type Vector2 } from '../geometry/math/vector'
 
 /** A left click in world units: the point, and how far from it an entity still counts as hit. */
 export interface WorldPick {

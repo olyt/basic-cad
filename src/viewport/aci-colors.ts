@@ -1,4 +1,4 @@
-import { type AciColor } from '../document/properties'
+import { type AciColor } from '../document/model/properties'
 
 // Color 7 is white or black, whichever contrasts; the viewport is dark.
 const CONTRAST_INK = '#f2f6fa'

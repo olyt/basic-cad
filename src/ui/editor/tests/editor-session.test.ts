@@ -7,8 +7,8 @@ import {
     type CommandSession,
 } from '@/commands/command-session'
 import { lineCommand } from '@/commands/line-command'
-import { createIdState } from '@/document/id'
-import { createLine } from '@/geometry/curve'
+import { createIdState } from '@/document/model/id'
+import { createLine } from '@/geometry/curves/curve'
 import {
     clickViewport,
     createEditorSession,

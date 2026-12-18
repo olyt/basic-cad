@@ -1,9 +1,13 @@
 // Frozen reference generated before operand-based scaling.
 // Keep independent of the optimized arithmetic and its callers.
-import { createCircle, createLine, type Circle } from '../../geometry/curve'
+import {
+    createCircle,
+    createLine,
+    type Circle,
+} from '../../geometry/curves/curve'
 import { integerCoordinate, roundSurd } from './exact'
 import { isLineDomain, type LineOperand } from './line-intersection'
-import { type Vector2 } from '../../geometry/vector'
+import { type Vector2 } from '../../geometry/math/vector'
 
 const ROOT_SIGNS = [-1, 1] as const
 

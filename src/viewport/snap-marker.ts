@@ -1,4 +1,4 @@
-import { type Vector2 } from '../geometry/vector'
+import { type Vector2 } from '../geometry/math/vector'
 
 const MARKER_COLOR = '#f2c94c'
 const MARKER_SIZE = 10

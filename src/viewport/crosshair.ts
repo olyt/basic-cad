@@ -1,4 +1,4 @@
-import { type Vector2 } from '../geometry/vector'
+import { type Vector2 } from '../geometry/math/vector'
 import { linePlacement } from './grid'
 import { type ViewportSize } from './view-transform'
 

@@ -9,7 +9,10 @@ import {
     type CommandSession,
 } from '@/commands/command-session'
 import { lineCommand } from '@/commands/line-command'
-import { captureDocumentRevision, markSaved } from '@/document/save-markers'
+import {
+    captureDocumentRevision,
+    markSaved,
+} from '@/document/history/save-markers'
 import { createEditorSession } from '@/ui/editor/editor-session'
 import {
     downloadStatus,

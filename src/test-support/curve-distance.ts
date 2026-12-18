@@ -1,6 +1,6 @@
-import { type Arc, type Curve } from '../geometry/curve'
-import { circularEvaluation } from '../geometry/segment'
-import { type Vector2 } from '../geometry/vector'
+import { type Arc, type Curve } from '../geometry/curves/curve'
+import { circularEvaluation } from '../geometry/curves/segment'
+import { type Vector2 } from '../geometry/math/vector'
 
 /** An arc's start, middle and end. */
 function arcPoints(arc: Arc): Vector2[] {

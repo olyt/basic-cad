@@ -1,5 +1,8 @@
 import { type CommandSession } from '@/commands/command-session'
-import { importDxfBytes, type DxfImportResult } from '@/dxf-io/import-drawing'
+import {
+    importDxfBytes,
+    type DxfImportResult,
+} from '@/dxf-io/import/import-drawing'
 import { decodeText } from '@/file-io/text-codec'
 import {
     MODEL_TOLERANCE,

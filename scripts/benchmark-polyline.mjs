@@ -80,9 +80,15 @@ try {
         { intersectionCandidates },
         { scallopedPath },
     ] = await Promise.all([
-        server.ssrLoadModule('/src/geometry/curve-intersection.ts'),
-        server.ssrLoadModule('/src/geometry/intersection-curve.ts'),
-        server.ssrLoadModule('/src/geometry/intersection-candidates.ts'),
+        server.ssrLoadModule(
+            '/src/geometry/intersection/curve-intersection.ts',
+        ),
+        server.ssrLoadModule(
+            '/src/geometry/intersection/intersection-curve.ts',
+        ),
+        server.ssrLoadModule(
+            '/src/geometry/intersection/intersection-candidates.ts',
+        ),
         server.ssrLoadModule('/src/test-support/intersection-paths.ts'),
     ])
     const unculled = (query) => {

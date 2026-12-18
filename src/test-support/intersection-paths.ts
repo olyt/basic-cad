@@ -1,6 +1,6 @@
-import { bulgeToSegment } from '../geometry/bulge'
-import { createArc, type Polyline } from '../geometry/curve'
-import { createPolyline } from '../geometry/polyline'
+import { bulgeToSegment } from '../geometry/curves/bulge'
+import { createArc, type Polyline } from '../geometry/curves/curve'
+import { createPolyline } from '../geometry/curves/polyline'
 import { type TestRandom } from './random'
 
 export function scallopedPath(

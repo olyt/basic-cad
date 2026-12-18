@@ -1,4 +1,4 @@
-import { type Vector2 } from '../geometry/vector'
+import { type Vector2 } from '../geometry/math/vector'
 import { type CommandRegistry } from './command-registry'
 import { sendInput, startCommand, type CommandSession } from './command-session'
 import { parseCoordinate } from './coordinate-input'

@@ -1,6 +1,6 @@
-import { type DrawingDocument } from '../document/schema'
-import { curveBounds, type BoundingBox } from '../geometry/bounds'
-import { type Curve } from '../geometry/curve'
+import { type DrawingDocument } from '../document/model/schema'
+import { curveBounds, type BoundingBox } from '../geometry/queries/bounds'
+import { type Curve } from '../geometry/curves/curve'
 import { shownLayerIds } from './hit-test'
 
 /** The smallest box holding both boxes. */

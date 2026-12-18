@@ -1,8 +1,8 @@
 // Frozen reference generated before operand-based scaling.
 // Keep independent of the optimized arithmetic and its callers.
-import { createCircle, type Circle } from '../../geometry/curve'
+import { createCircle, type Circle } from '../../geometry/curves/curve'
 import { integerCoordinate, roundSurd } from './exact'
-import { type Vector2 } from '../../geometry/vector'
+import { type Vector2 } from '../../geometry/math/vector'
 
 export type CircularIntersectionKind =
     'points' | 'none' | 'concentric' | 'coincident'

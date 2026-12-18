@@ -9,7 +9,7 @@ import {
     undoSession,
     type CommandSession,
 } from './commands/command-session'
-import { type Vector2 } from './geometry/vector'
+import { type Vector2 } from './geometry/math/vector'
 import { type WorldPick } from './viewport/hit-test'
 
 import CommandLine from './ui/commands/components/CommandLine.vue'

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { createEmptyDocument } from '@/document/document'
-import { createIdState } from '@/document/id'
-import { type Entity } from '@/document/schema'
-import { type DxfImportNote } from '@/dxf-io/import-note'
-import { createCircle, createLine, type Curve } from '@/geometry/curve'
+import { createEmptyDocument } from '@/document/model/document'
+import { createIdState } from '@/document/model/id'
+import { type Entity } from '@/document/model/schema'
+import { type DxfImportNote } from '@/dxf-io/import/import-note'
+import { createCircle, createLine, type Curve } from '@/geometry/curves/curve'
 import { importReport, newDrawingReport } from '../import-report'
 
 const { document: empty, nextIdState: idState } = createEmptyDocument(

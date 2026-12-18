@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { currentDrawing } from './drawing'
-import { enter, typeLine } from './typing'
+import { currentDrawing } from './helpers/drawing'
+import { enter, typeLine } from './helpers/typing'
 
 test('New clears unsubmitted command text', async ({ page }) => {
     const input = page.getByLabel('Command:', { exact: true })

@@ -1,6 +1,6 @@
-import { type EntityProperties } from '../document/schema'
-import { createLine, MAX_COORDINATE, type Line } from '../geometry/curve'
-import { type Vector2 } from '../geometry/vector'
+import { type EntityProperties } from '../document/model/schema'
+import { createLine, MAX_COORDINATE, type Line } from '../geometry/curves/curve'
+import { type Vector2 } from '../geometry/math/vector'
 import {
     type Command,
     type CommandOutcome,

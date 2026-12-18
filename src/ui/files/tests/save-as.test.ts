@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type CommandInput } from '@/commands/command'
 import { sendInput, startCommand } from '@/commands/command-session'
 import { lineCommand } from '@/commands/line-command'
-import { getSaveStatus } from '@/document/save-markers'
-import { importDxfDrawing } from '@/dxf-io/import-drawing'
+import { getSaveStatus } from '@/document/history/save-markers'
+import { importDxfDrawing } from '@/dxf-io/import/import-drawing'
 import { downloadDxf } from '@/file-io/download'
 import { getDxfPicker } from '@/file-io/save-file'
-import { createArc } from '@/geometry/curve'
+import { createArc } from '@/geometry/curves/curve'
 import {
     createEditorSession,
     MODEL_TOLERANCE,

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openFile } from './open-file'
-import { typeLine } from './typing'
-import { answerWarning } from './unload-warning'
+import { openFile } from './helpers/open-file'
+import { typeLine } from './helpers/typing'
+import { answerWarning } from './helpers/unload-warning'
 
 interface FileCopy {
     name: string

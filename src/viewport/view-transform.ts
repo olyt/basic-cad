@@ -1,5 +1,5 @@
-import { type BoundingBox } from '../geometry/bounds'
-import { type Vector2 } from '../geometry/vector'
+import { type BoundingBox } from '../geometry/queries/bounds'
+import { type Vector2 } from '../geometry/math/vector'
 
 /** The world point at the viewport's center, and how many CSS pixels one drawing unit spans. */
 export interface Camera {

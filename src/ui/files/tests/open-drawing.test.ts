@@ -6,8 +6,8 @@ import {
     startCommand,
 } from '@/commands/command-session'
 import { lineCommand } from '@/commands/line-command'
-import { writeDxf } from '@/dxf-io/dxf-writer'
-import { createLine } from '@/geometry/curve'
+import { writeDxf } from '@/dxf-io/writer/dxf-writer'
+import { createLine } from '@/geometry/curves/curve'
 import { createEditorSession } from '@/ui/editor/editor-session'
 import { readDrawing } from '../open-drawing'
 

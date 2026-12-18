@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { type Curve } from '../../src/geometry/curve'
-import { currentDrawing } from './drawing'
-import { typeLine } from './typing'
+import { type Curve } from '../../src/geometry/curves/curve'
+import { currentDrawing } from './helpers/drawing'
+import { typeLine } from './helpers/typing'
 
 /** The curves in the app's drawing. */
 async function drawnCurves(page: Page): Promise<Curve[]> {

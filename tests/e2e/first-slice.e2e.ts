@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { currentDrawing } from './drawing'
-import { checkDxf, modelSpace } from './dxf-check'
-import { openFile } from './open-file'
-import { enter } from './typing'
+import { currentDrawing } from './helpers/drawing'
+import { checkDxf, modelSpace } from './helpers/dxf-check'
+import { openFile } from './helpers/open-file'
+import { enter } from './helpers/typing'
 
 const FIXTURE = 'fixtures/dxf/r2000/ezdxf/primitives-mm.dxf'
 const LINE = {

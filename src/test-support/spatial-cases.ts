@@ -1,16 +1,16 @@
-import { curveBounds, type BoundingBox } from '../geometry/bounds'
+import { curveBounds, type BoundingBox } from '../geometry/queries/bounds'
 import {
     createArc,
     createCircle,
     createLine,
     type Curve,
-} from '../geometry/curve'
-import { createPolyline } from '../geometry/polyline'
-import { segmentEndpoints } from '../geometry/segment'
-import { createEmptyDocument } from '../document/document'
-import { admitDocument } from '../document/document-admission'
-import { createIdState } from '../document/id'
-import { type DrawingDocument } from '../document/schema'
+} from '../geometry/curves/curve'
+import { createPolyline } from '../geometry/curves/polyline'
+import { segmentEndpoints } from '../geometry/curves/segment'
+import { createEmptyDocument } from '../document/model/document'
+import { admitDocument } from '../document/admission/document-admission'
+import { createIdState } from '../document/model/id'
+import { type DrawingDocument } from '../document/model/schema'
 import { seededRandom } from './random'
 
 const random = seededRandom(0x350035)

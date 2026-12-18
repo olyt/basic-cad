@@ -1,7 +1,7 @@
-import { type DrawingDocument } from '../document/schema'
-import { type Curve, type PolylineSegment } from '../geometry/curve'
-import { segmentEndpoints } from '../geometry/segment'
-import { distance, type Vector2 } from '../geometry/vector'
+import { type DrawingDocument } from '../document/model/schema'
+import { type Curve, type PolylineSegment } from '../geometry/curves/curve'
+import { segmentEndpoints } from '../geometry/curves/segment'
+import { distance, type Vector2 } from '../geometry/math/vector'
 import { segmentsOf } from './curves'
 import { entitiesNear, nearestWithin, type WorldPick } from './hit-test'
 

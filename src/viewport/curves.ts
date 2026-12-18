@@ -1,11 +1,11 @@
-import { FULL_TURN } from '../geometry/angle'
+import { FULL_TURN } from '../geometry/math/angle'
 import {
     type Arc,
     type Circle,
     type Curve,
     type PolylineSegment,
-} from '../geometry/curve'
-import { type Vector2 } from '../geometry/vector'
+} from '../geometry/curves/curve'
+import { type Vector2 } from '../geometry/math/vector'
 import { worldToScreen, type View } from './view-transform'
 
 /** Curves stroked in one color and width (1 pixel unless given) through a view. */

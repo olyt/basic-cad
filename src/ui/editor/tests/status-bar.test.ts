@@ -1,6 +1,6 @@
 import { createRenderer, h, nextTick, shallowRef } from 'vue'
 import { describe, expect, it } from 'vitest'
-import { type Vector2 } from '@/geometry/vector'
+import { type Vector2 } from '@/geometry/math/vector'
 import StatusBar from '../components/StatusBar.vue'
 
 interface TestNode {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type Vector2 } from '@/geometry/vector'
+import { type Vector2 } from '@/geometry/math/vector'
 import { DISPLAY_PRECISION, formatPoint } from '../coordinate-format'
 
 defineProps<{ cursor?: Vector2; fileStatus?: string; unsaved: boolean }>()

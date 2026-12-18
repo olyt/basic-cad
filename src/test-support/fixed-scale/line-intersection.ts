@@ -1,8 +1,8 @@
 // Frozen reference generated before operand-based scaling.
 // Keep independent of the optimized arithmetic and its callers.
-import { createLine, type Line } from '../../geometry/curve'
+import { createLine, type Line } from '../../geometry/curves/curve'
 import { integerCoordinate, roundedCoordinate } from './exact'
-import { type Vector2 } from '../../geometry/vector'
+import { type Vector2 } from '../../geometry/math/vector'
 
 const LINE_DOMAINS = ['segment', 'infinite'] as const
 

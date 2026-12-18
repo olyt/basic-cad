@@ -5,11 +5,11 @@ import {
     sendInput,
     type CommandSession,
 } from '@/commands/command-session'
-import { createEmptyDocument } from '@/document/document'
-import { createHistory } from '@/document/history'
-import { allocateId, createIdState, type IdState } from '@/document/id'
-import { type DrawingDocument } from '@/document/schema'
-import { type ModelTolerance } from '@/geometry/tolerance'
+import { createEmptyDocument } from '@/document/model/document'
+import { createHistory } from '@/document/history/history'
+import { allocateId, createIdState, type IdState } from '@/document/model/id'
+import { type DrawingDocument } from '@/document/model/schema'
+import { type ModelTolerance } from '@/geometry/math/tolerance'
 import { drawingContent } from '@/viewport/drawing-content'
 import { visibleExtents } from '@/viewport/extents'
 import { pickEntity, type WorldPick } from '@/viewport/hit-test'
