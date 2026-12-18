@@ -69,7 +69,8 @@ test('cancelling New keeps LINE running with its accepted points and typed input
     await page.getByRole('button', { name: 'New' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog')).toBeHidden()
+    // Keys stay paused until the closed dialog is removed, just after it hides.
+    await expect(page.locator('dialog')).toHaveCount(0)
     await expect(page.getByLabel('Specify next point:')).toHaveValue('10,5')
     await page.keyboard.press('Enter')
     await page.keyboard.press('Enter')
