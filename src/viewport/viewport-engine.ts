@@ -5,6 +5,7 @@ import { drawCrosshair } from './crosshair'
 import { drawCurves, drawInkedCurves, type InkedCurve } from './curves'
 import { drawGrid } from './grid'
 import { type WorldPick } from './hit-test'
+import { type SnapPoint } from './snap'
 import { drawSnapMarker } from './snap-marker'
 import {
     fitBounds,
@@ -45,11 +46,11 @@ export interface SceneContent {
     readonly selected: readonly Curve[]
 }
 
-/** What the viewport draws: the content in view, and the preview that follows the pointer's world position. `snap` gives the exact point a pick near the pointer snaps to, if any; `extents` gives the box around everything visible, if anything is. */
+/** What the viewport draws: the content in view, and the preview that follows the pointer's world position. `snap` gives the exact point a pick near the pointer snaps to and its kind, if any; `extents` gives the box around everything visible, if anything is. */
 export interface Scene {
     readonly content: (bounds: BoundingBox) => SceneContent
     readonly preview: (pointer: Vector2) => readonly Curve[]
-    readonly snap: (pick: WorldPick) => Vector2 | undefined
+    readonly snap: (pick: WorldPick) => SnapPoint | undefined
     readonly extents: () => BoundingBox | undefined
 }
 
@@ -109,7 +110,7 @@ function showsOverlay(drawn: Frame | undefined, frame: Frame): boolean {
 function snapTarget(
     scene: Scene,
     { view, point }: { view: View; point: Vector2 },
-): Vector2 | undefined {
+): SnapPoint | undefined {
     return scene.snap({ point, tolerance: SNAP_TOLERANCE_PIXELS / view.scale })
 }
 
@@ -267,7 +268,7 @@ export class ViewportEngine {
         const point = screenToWorld(view, canvasPoint(event, bounds))
 
         this.handlers.onPick({
-            point: snapTarget(this.scene, { view, point }) ?? point,
+            point: snapTarget(this.scene, { view, point })?.point ?? point,
             tolerance: PICK_TOLERANCE_PIXELS / view.scale,
         })
     }
@@ -452,12 +453,15 @@ export class ViewportEngine {
 
         drawCurves(context, {
             view,
-            curves: frame.scene.preview(snapped ?? point),
+            curves: frame.scene.preview(snapped?.point ?? point),
             color: PREVIEW_COLOR,
         })
 
         if (snapped !== undefined) {
-            drawSnapMarker(context, worldToScreen(view, snapped))
+            drawSnapMarker(context, {
+                kind: snapped.kind,
+                point: worldToScreen(view, snapped.point),
+            })
         }
 
         drawCrosshair(context, {

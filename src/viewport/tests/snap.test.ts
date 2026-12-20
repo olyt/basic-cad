@@ -12,7 +12,8 @@ import {
 } from '../../geometry/curves/curve'
 import { createPolyline } from '../../geometry/curves/polyline'
 import { type Vector2 } from '../../geometry/math/vector'
-import { snapToEndpoint } from '../snap'
+import { endpointSnap } from '../endpoint-snap'
+import { findSnap, type SnapType } from '../snap'
 
 const { document: empty } = createEmptyDocument(createIdState('snap', 0), {
     modelTolerance: { distance: 1e-7 },
@@ -87,14 +88,71 @@ const document = admitDocument({
 })
 const base = document.entities[0]!.geometry as Line
 const post = document.entities[1]!.geometry as Line
+const lockedLine = document.entities[4]!.geometry as Line
 
-/** The point the pick at (x, y) snaps to in the drawing, with optional extra curves. */
+/** The endpoint the pick at (x, y) snaps to in the drawing, with optional extra curves. */
 function snapped(
     { x, y, tolerance }: Vector2 & { tolerance: number },
     extra: readonly Curve[] = [],
 ) {
-    return snapToEndpoint({ document, extra }, { point: { x, y }, tolerance })
+    return findSnap(
+        { document, extra, types: [endpointSnap] },
+        { point: { x, y }, tolerance },
+    )?.point
 }
+
+/** A snap type that finds the same points whatever the curves. */
+function pointsAt(...points: Vector2[]): SnapType {
+    return { kind: 'endpoint', points: () => points }
+}
+
+describe('snap engine', () => {
+    it('gives the snap types the curves near the pick on shown layers, locked ones included, then the extra curves', () => {
+        const seen: (readonly Curve[])[] = []
+        const recording: SnapType = {
+            kind: 'endpoint',
+            points: (curves) => {
+                seen.push(curves)
+
+                return []
+            },
+        }
+        const extra = line([0, 0], [1, 1])
+        const targets = { document, extra: [extra], types: [recording] }
+
+        findSnap(targets, { point: { x: 2, y: 0 }, tolerance: 1.5 })
+        findSnap(targets, { point: { x: 25, y: 0.5 }, tolerance: 1 })
+
+        expect(seen).toStrictEqual([
+            [base, extra],
+            [lockedLine, extra],
+        ])
+    })
+
+    it('snaps to the nearest point of any type, and on a tie to the earlier type', () => {
+        const pick = { point: { x: 100, y: 100 }, tolerance: 2 }
+        const near = { x: 101, y: 100 }
+        const tied = { x: 99, y: 100 }
+        const far = { x: 100, y: 101.5 }
+        const snap = (...types: SnapType[]) =>
+            findSnap({ document, extra: [], types }, pick)?.point
+
+        expect(snap(pointsAt(far), pointsAt(near))).toBe(near)
+        expect(snap(pointsAt(near), pointsAt(tied))).toBe(near)
+        expect(snap(pointsAt(tied), pointsAt(near))).toBe(tied)
+    })
+
+    it('gives the kind of the point it snaps to, and snaps to nothing with no snap types on', () => {
+        const pick = { point: { x: 10.3, y: 0.4 }, tolerance: 1 }
+
+        expect(
+            findSnap({ document, extra: [], types: [endpointSnap] }, pick),
+        ).toEqual({ kind: 'endpoint', point: base.end })
+        expect(
+            findSnap({ document, extra: [], types: [] }, pick),
+        ).toBeUndefined()
+    })
+})
 
 describe('endpoint snap', () => {
     it('gives the exact endpoint nearest the pick within the tolerance', () => {
@@ -114,8 +172,8 @@ describe('endpoint snap', () => {
         expect(snapped({ x: 10.8, y: 0.8, tolerance: 1 })).toBeUndefined()
         expect(snapped({ x: 42, y: 0, tolerance: 1 })).toBeUndefined()
         expect(
-            snapToEndpoint(
-                { document: empty, extra: [] },
+            findSnap(
+                { document: empty, extra: [], types: [endpointSnap] },
                 { point: { x: 0, y: 0 }, tolerance: 1 },
             ),
         ).toBeUndefined()

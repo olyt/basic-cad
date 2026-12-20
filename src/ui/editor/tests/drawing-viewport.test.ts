@@ -5,6 +5,7 @@ import { type Vector2 } from '@/geometry/math/vector'
 import { drawCrosshair } from '@/viewport/crosshair'
 import { drawCurves, drawInkedCurves, type InkedCurve } from '@/viewport/curves'
 import { drawGrid } from '@/viewport/grid'
+import { type SnapPoint } from '@/viewport/snap'
 import { drawSnapMarker } from '@/viewport/snap-marker'
 import {
     INITIAL_CAMERA,
@@ -520,11 +521,14 @@ describe('drawing viewport lifecycle', () => {
         app.unmount()
     })
 
-    it('snaps the preview, the marker and a click to the point the scene gives within 10 pixels', () => {
+    it('snaps the preview, the marker of its kind and a click to the point the scene gives within 10 pixels', () => {
         const browser = viewportBrowser()
         const onPick = vi.fn()
         const target = { x: 3, y: 4 }
-        const snap = vi.fn((): Vector2 | undefined => target)
+        const snap = vi.fn((): SnapPoint | undefined => ({
+            kind: 'endpoint',
+            point: target,
+        }))
         const preview = vi.fn((): readonly Curve[] => [])
         const app = mountViewport(browser, {
             onPick,
@@ -546,7 +550,7 @@ describe('drawing viewport lifecycle', () => {
         expect(drawSnapMarker).toHaveBeenCalledTimes(1)
         expect(drawSnapMarker).toHaveBeenLastCalledWith(
             browser.overlayContext,
-            worldToScreen(lastView(), target),
+            { kind: 'endpoint', point: worldToScreen(lastView(), target) },
         )
 
         browser.dispatch('wheel', {

@@ -12,11 +12,15 @@ import { type DrawingDocument } from '@/document/model/schema'
 import { type ModelTolerance } from '@/geometry/math/tolerance'
 import { drawingContent } from '@/viewport/drawing-content'
 import { visibleExtents } from '@/viewport/extents'
+import { endpointSnap } from '@/viewport/endpoint-snap'
 import { pickEntity, type WorldPick } from '@/viewport/hit-test'
-import { snapToEndpoint } from '@/viewport/snap'
+import { findSnap, type SnapType } from '@/viewport/snap'
 import { type Scene } from '@/viewport/viewport-engine'
 
 const HISTORY_CAPACITY = 100
+
+/** The snap types that are on, in priority order. */
+const SNAP_TYPES: readonly SnapType[] = [endpointSnap]
 
 // Drawing units, so a millionth of a millimeter in a new drawing.
 export const MODEL_TOLERANCE: ModelTolerance = { distance: 1e-6 }
@@ -77,12 +81,16 @@ export function prepareForSave(session: CommandSession): CommandSession {
         : { ...session, message: finished.message }
 }
 
-/** The drawing in view with what the running command keeps and the selection, the command's preview, snapping to endpoints while a command asks for a point, and the extents of what is visible. */
+/** The drawing in view with what the running command keeps and the selection, the command's preview, snapping while a command asks for a point, and the extents of what is visible. */
 export function sessionScene(session: CommandSession): Scene {
     const { history, active, selection } = session
     const keptEntities = active?.step.kept?.entities?.creates ?? []
     const kept = keptEntities.map(({ geometry }) => geometry)
-    const targets = { document: history.document, extra: kept }
+    const targets = {
+        document: history.document,
+        extra: kept,
+        types: SNAP_TYPES,
+    }
 
     return {
         content: (bounds) =>
@@ -93,7 +101,7 @@ export function sessionScene(session: CommandSession): Scene {
             }),
         preview: (pointer) => active?.step.preview?.(pointer) ?? [],
         snap: (pick) =>
-            active === undefined ? undefined : snapToEndpoint(targets, pick),
+            active === undefined ? undefined : findSnap(targets, pick),
         extents: () => visibleExtents(history.document, kept),
     }
 }

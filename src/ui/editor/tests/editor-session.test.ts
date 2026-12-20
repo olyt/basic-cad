@@ -192,12 +192,12 @@ describe('editor session', () => {
 
         expect(sessionScene(committed).snap(near(5.2, 0.1))).toBeUndefined()
         expect(sessionScene(running).snap(near(5.2, 0.1))).toEqual({
-            x: 5,
-            y: 0,
+            kind: 'endpoint',
+            point: { x: 5, y: 0 },
         })
         expect(sessionScene(running).snap(near(24.6, 0.3))).toEqual({
-            x: 25,
-            y: 0,
+            kind: 'endpoint',
+            point: { x: 25, y: 0 },
         })
     })
 
@@ -212,7 +212,7 @@ describe('editor session', () => {
             tolerance,
         })!
         const drawn = sendInput(
-            clickViewport(running, { point: snapped, tolerance }),
+            clickViewport(running, { point: snapped.point, tolerance }),
             point(1, 1),
         )
         const ended = sendInput(drawn, { kind: 'enter' })
