@@ -43,6 +43,11 @@ export function segmentsOf(curve: Curve): readonly PolylineSegment[] {
     return curve.type === 'polyline' ? curve.segments : [curve]
 }
 
+/** A curve's pieces: a circle whole, otherwise its lines and arcs in order. */
+export function piecesOf(curve: Curve): readonly (Circle | PolylineSegment)[] {
+    return curve.type === 'circle' ? [curve] : segmentsOf(curve)
+}
+
 /** Where a line or arc starts on the screen. */
 function screenStart({ view }: Pen, segment: PolylineSegment): Vector2 {
     if (segment.type === 'line') {

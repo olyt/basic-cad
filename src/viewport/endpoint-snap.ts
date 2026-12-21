@@ -23,5 +23,6 @@ function endpoints(curve: Curve): Vector2[] {
 /** Snaps to where lines, arcs and polyline segments start and end. */
 export const endpointSnap: SnapType = {
     kind: 'endpoint',
+    trigger: 'point',
     points: (curves) => curves.flatMap(endpoints),
 }

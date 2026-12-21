@@ -12,15 +12,17 @@ import { type DrawingDocument } from '@/document/model/schema'
 import { type ModelTolerance } from '@/geometry/math/tolerance'
 import { drawingContent } from '@/viewport/drawing-content'
 import { visibleExtents } from '@/viewport/extents'
+import { centerSnap } from '@/viewport/center-snap'
 import { endpointSnap } from '@/viewport/endpoint-snap'
 import { pickEntity, type WorldPick } from '@/viewport/hit-test'
+import { midpointSnap } from '@/viewport/midpoint-snap'
 import { findSnap, type SnapType } from '@/viewport/snap'
 import { type Scene } from '@/viewport/viewport-engine'
 
 const HISTORY_CAPACITY = 100
 
 /** The snap types that are on, in priority order. */
-const SNAP_TYPES: readonly SnapType[] = [endpointSnap]
+const SNAP_TYPES: readonly SnapType[] = [endpointSnap, midpointSnap, centerSnap]
 
 // Drawing units, so a millionth of a millimeter in a new drawing.
 export const MODEL_TOLERANCE: ModelTolerance = { distance: 1e-6 }

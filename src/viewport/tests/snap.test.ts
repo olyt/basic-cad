@@ -7,12 +7,17 @@ import {
     createArc,
     createCircle,
     createLine,
+    type Arc,
+    type Circle,
     type Curve,
     type Line,
+    type Polyline,
 } from '../../geometry/curves/curve'
 import { createPolyline } from '../../geometry/curves/polyline'
 import { type Vector2 } from '../../geometry/math/vector'
+import { centerSnap } from '../center-snap'
 import { endpointSnap } from '../endpoint-snap'
+import { midpointSnap } from '../midpoint-snap'
 import { findSnap, type SnapType } from '../snap'
 
 const { document: empty } = createEmptyDocument(createIdState('snap', 0), {
@@ -84,6 +89,28 @@ const document = admitDocument({
             ),
             layer: zero,
         }),
+        entity('halo', {
+            geometry: createCircle({ x: 44.5, y: 0 }, 2),
+            layer: zero,
+        }),
+        entity('hook', {
+            geometry: createPolyline(
+                {
+                    segments: [
+                        line([100, 0], [110, 0]),
+                        createArc({
+                            center: { x: 110, y: 5 },
+                            radius: 5,
+                            startAngle: -Math.PI / 2,
+                            sweep: Math.PI,
+                        }),
+                    ],
+                    closed: false,
+                },
+                { distance: 1e-7 },
+            ),
+            layer: zero,
+        }),
     ],
 })
 const base = document.entities[0]!.geometry as Line
@@ -103,7 +130,7 @@ function snapped(
 
 /** A snap type that finds the same points whatever the curves. */
 function pointsAt(...points: Vector2[]): SnapType {
-    return { kind: 'endpoint', points: () => points }
+    return { kind: 'endpoint', trigger: 'point', points: () => points }
 }
 
 describe('snap engine', () => {
@@ -111,6 +138,7 @@ describe('snap engine', () => {
         const seen: (readonly Curve[])[] = []
         const recording: SnapType = {
             kind: 'endpoint',
+            trigger: 'point',
             points: (curves) => {
                 seen.push(curves)
 
@@ -151,6 +179,99 @@ describe('snap engine', () => {
         expect(
             findSnap({ document, extra: [], types: [] }, pick),
         ).toBeUndefined()
+    })
+})
+
+describe('snapping by touching a curve', () => {
+    const ring = document.entities[5]!.geometry as Circle
+    const bend = document.entities[6]!.geometry as Arc
+    const halo = document.entities[8]!.geometry as Circle
+    const hook = document.entities[9]!.geometry as Polyline
+    const [hookLine, hookArc] = hook.segments as [Line, Arc]
+
+    /** The snap at (x, y) with the given types on. */
+    function touched(
+        { x, y, tolerance }: Vector2 & { tolerance: number },
+        types: readonly SnapType[] = [centerSnap],
+    ) {
+        return findSnap(
+            { document, extra: [], types },
+            { point: { x, y }, tolerance },
+        )
+    }
+
+    it('gives a curve-triggered type one piece at a time, the drawing’s before the extra curves', () => {
+        const seen: (readonly Curve[])[] = []
+        const recording: SnapType = {
+            kind: 'center',
+            trigger: 'curve',
+            points: (curves) => {
+                seen.push(curves)
+
+                return []
+            },
+        }
+        const extra = line([0, 0], [1, 1])
+
+        findSnap(
+            { document, extra: [extra], types: [recording] },
+            { point: { x: 110, y: 0.3 }, tolerance: 1 },
+        )
+
+        expect(seen).toStrictEqual([[hookLine], [hookArc], [extra]])
+    })
+
+    it('snaps to the center of the circle or arc the pointer touches, however far the center is', () => {
+        expect(touched({ x: 40, y: 2.3, tolerance: 0.5 })).toEqual({
+            kind: 'center',
+            point: ring.center,
+        })
+        expect(touched({ x: 40, y: 2.3, tolerance: 0.5 })?.point).toBe(
+            ring.center,
+        )
+        expect(touched({ x: 63.6, y: 3.6, tolerance: 0.5 })?.point).toBe(
+            bend.center,
+        )
+    })
+
+    it('snaps to nothing at the center itself, off the curve', () => {
+        expect(touched({ x: 40.5, y: 0.5, tolerance: 1 })).toBeUndefined()
+        expect(touched({ x: 60, y: 0, tolerance: 1 })).toBeUndefined()
+    })
+
+    it('takes the nearest curve the pointer touches, and on a tie the first in drawing order', () => {
+        expect(touched({ x: 42.1, y: 0, tolerance: 1 })?.point).toBe(
+            ring.center,
+        )
+        expect(touched({ x: 42.4, y: 0, tolerance: 1 })?.point).toBe(
+            halo.center,
+        )
+        expect(touched({ x: 42.25, y: 0, tolerance: 1 })?.point).toBe(
+            ring.center,
+        )
+    })
+
+    it('counts each polyline segment on its own: only an arc segment has a center', () => {
+        expect(touched({ x: 105, y: 0.2, tolerance: 1 })).toBeUndefined()
+        expect(touched({ x: 115.3, y: 5, tolerance: 1 })?.point).toBe(
+            hookArc.center,
+        )
+    })
+
+    it('lets a point snap in reach win over a touched curve, whatever the order of the types', () => {
+        const nearEnd = { x: 65, y: 0.3, tolerance: 1 }
+
+        expect(touched(nearEnd)?.point).toBe(bend.center)
+        expect(touched(nearEnd, [centerSnap, endpointSnap])).toEqual({
+            kind: 'endpoint',
+            point: { x: 65, y: 0 },
+        })
+        expect(
+            touched({ x: 63.6, y: 3.6, tolerance: 1 }, [
+                centerSnap,
+                midpointSnap,
+            ])?.kind,
+        ).toBe('midpoint')
     })
 })
 

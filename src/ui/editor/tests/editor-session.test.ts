@@ -7,12 +7,14 @@ import {
     type CommandSession,
 } from '@/commands/command-session'
 import { lineCommand } from '@/commands/line-command'
-import { createIdState } from '@/document/model/id'
-import { createLine } from '@/geometry/curves/curve'
+import { admitDocument } from '@/document/admission/document-admission'
+import { allocateId, createIdState } from '@/document/model/id'
+import { createCircle, createLine } from '@/geometry/curves/curve'
 import {
     clickViewport,
     createEditorSession,
     openCopySession,
+    openEditorSession,
     openReadOnlySession,
     prepareForSave,
     sessionScene,
@@ -198,6 +200,40 @@ describe('editor session', () => {
         expect(sessionScene(running).snap(near(24.6, 0.3))).toEqual({
             kind: 'endpoint',
             point: { x: 25, y: 0 },
+        })
+    })
+
+    it('snaps to midpoints too, and to the center of a circle the pointer touches', () => {
+        const committed = sendInput(drawing([point(0, 0), point(10, 0)]), {
+            kind: 'enter',
+        })
+        const { document } = committed.history
+        const { id, nextState } = allocateId('entity', committed.ids)
+        const ring = {
+            ...document.entities[0]!,
+            id,
+            geometry: createCircle({ x: 40, y: 0 }, 2),
+        }
+        const withRing = admitDocument({
+            ...document,
+            entities: [...document.entities, ring],
+        })
+        const running = startCommand(
+            openEditorSession(withRing, nextState),
+            lineCommand,
+        )
+        const near = (x: number, y: number) => ({
+            point: { x, y },
+            tolerance: 1,
+        })
+
+        expect(sessionScene(running).snap(near(5.2, 0.3))).toEqual({
+            kind: 'midpoint',
+            point: { x: 5, y: 0 },
+        })
+        expect(sessionScene(running).snap(near(40, 2.3))).toEqual({
+            kind: 'center',
+            point: { x: 40, y: 0 },
         })
     })
 
