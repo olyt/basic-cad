@@ -53,6 +53,19 @@ describe('snap marker', () => {
         ])
     })
 
+    it('draws a 10-pixel diagonal cross on the nearest pixel to an intersection', () => {
+        expect(
+            drawn({ kind: 'intersection', point: { x: 40.3, y: 20.7 } }),
+        ).toEqual([
+            ['beginPath'],
+            ['moveTo', 35, 16],
+            ['lineTo', 45, 26],
+            ['moveTo', 45, 16],
+            ['lineTo', 35, 26],
+            ['stroke', 2, '#f2c94c'],
+        ])
+    })
+
     it('outlines a 10-pixel circle on the nearest pixel to a center', () => {
         expect(drawn({ kind: 'center', point: { x: 40.3, y: 20.7 } })).toEqual([
             ['beginPath'],

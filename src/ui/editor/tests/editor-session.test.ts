@@ -237,6 +237,29 @@ describe('editor session', () => {
         })
     })
 
+    it('snaps to where the running command’s segment crosses the drawing, but to endpoints at a corner', () => {
+        const committed = sendInput(drawing([point(0, 0), point(10, 0)]), {
+            kind: 'enter',
+        })
+        const running = [point(3, -3), point(3, 4), point(8, 4)].reduce(
+            sendInput,
+            startCommand(committed, lineCommand),
+        )
+
+        expect(
+            sessionScene(running).snap({
+                point: { x: 3.1, y: -0.2 },
+                tolerance: 1,
+            }),
+        ).toEqual({ kind: 'intersection', point: { x: 3, y: 0 } })
+        expect(
+            sessionScene(running).snap({
+                point: { x: 3.1, y: 3.8 },
+                tolerance: 1,
+            }),
+        ).toEqual({ kind: 'endpoint', point: { x: 3, y: 4 } })
+    })
+
     it('starts a segment exactly on the endpoint a click snaps to', () => {
         const committed = sendInput(drawing([point(0, 0), point(0.1, 0.7)]), {
             kind: 'enter',

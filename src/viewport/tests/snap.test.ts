@@ -17,6 +17,7 @@ import { createPolyline } from '../../geometry/curves/polyline'
 import { type Vector2 } from '../../geometry/math/vector'
 import { centerSnap } from '../center-snap'
 import { endpointSnap } from '../endpoint-snap'
+import { intersectionSnap } from '../intersection-snap'
 import { midpointSnap } from '../midpoint-snap'
 import { findSnap, type SnapType } from '../snap'
 
@@ -170,6 +171,20 @@ describe('snap engine', () => {
         expect(snap(pointsAt(tied), pointsAt(near))).toBe(tied)
     })
 
+    it('takes points under a tenth of the tolerance apart as one spot, where the earlier type wins', () => {
+        const pick = { point: { x: 100, y: 100 }, tolerance: 2 }
+        const near = { x: 100.5, y: 100 }
+        const sameSpot = { x: 100.65, y: 100 }
+        const apart = { x: 100.75, y: 100 }
+        const snap = (...types: SnapType[]) =>
+            findSnap({ document, extra: [], types }, pick)?.point
+
+        expect(snap(pointsAt(sameSpot), pointsAt(near))).toBe(sameSpot)
+        expect(snap(pointsAt(near), pointsAt(sameSpot))).toBe(near)
+        expect(snap(pointsAt(apart), pointsAt(near))).toBe(near)
+        expect(snap(pointsAt(sameSpot, near))).toBe(near)
+    })
+
     it('gives the kind of the point it snaps to, and snaps to nothing with no snap types on', () => {
         const pick = { point: { x: 10.3, y: 0.4 }, tolerance: 1 }
 
@@ -272,6 +287,82 @@ describe('snapping by touching a curve', () => {
                 midpointSnap,
             ])?.kind,
         ).toBe('midpoint')
+    })
+})
+
+describe('intersection snap', () => {
+    /** The snap at (x, y) with the extra curves over the drawing. */
+    function crossed(
+        { x, y, tolerance }: Vector2 & { tolerance: number },
+        {
+            extra,
+            types = [intersectionSnap],
+        }: { extra: readonly Curve[]; types?: readonly SnapType[] },
+    ) {
+        return findSnap(
+            { document, extra, types },
+            { point: { x, y }, tolerance },
+        )
+    }
+
+    it('snaps to where the running command’s segments cross the drawing, on shown layers only', () => {
+        const extra = [line([2, -4], [2, 4])]
+
+        expect(crossed({ x: 2.2, y: 0.3, tolerance: 0.5 }, { extra })).toEqual({
+            kind: 'intersection',
+            point: { x: 2, y: 0 },
+        })
+        expect(
+            crossed({ x: 2, y: 1, tolerance: 0.5 }, { extra }),
+        ).toBeUndefined()
+        expect(
+            crossed({ x: 2, y: -1, tolerance: 0.5 }, { extra }),
+        ).toBeUndefined()
+    })
+
+    it('snaps to nothing between two touched curves that cross out of reach', () => {
+        const extra = [line([0, 0.1], [10, -0.1])]
+
+        expect(crossed({ x: 1, y: 0, tolerance: 1 }, { extra })).toBeUndefined()
+        expect(
+            crossed({ x: 4.8, y: 0, tolerance: 1 }, { extra })?.point,
+        ).toEqual({ x: 5, y: 0 })
+    })
+
+    it('wins over the center of a circle it lies on', () => {
+        const extra = [line([40, 1], [40, 5])]
+        const types = [centerSnap, intersectionSnap]
+
+        expect(
+            crossed({ x: 40.2, y: 2.2, tolerance: 0.5 }, { extra, types }),
+        ).toEqual({ kind: 'intersection', point: { x: 40, y: 2 } })
+        expect(
+            crossed({ x: 38, y: 0.1, tolerance: 0.5 }, { extra, types })?.kind,
+        ).toBe('center')
+    })
+
+    it('gives the exact end of a line where it meets an arc, not their crossing next to it', () => {
+        const straight = line([200, 0], [210, 0])
+        // Rounded coordinates put the arc a billionth too low, so it crosses the line beside its end.
+        const fillet = createArc({
+            center: { x: 210, y: 10 - 1e-9 },
+            radius: 10,
+            startAngle: -Math.PI / 2 - 1e-3,
+            sweep: Math.PI / 2,
+        })
+        const extra = [straight, fillet]
+        const [beside] = intersectionSnap.points(extra, {
+            point: straight.end,
+            tolerance: 1,
+        })
+        const pick = { ...beside!, tolerance: 1 }
+
+        expect(beside!.x).toBeLessThan(209.9999)
+        expect(crossed(pick, { extra })?.point).toEqual(beside)
+        expect(
+            crossed(pick, { extra, types: [endpointSnap, intersectionSnap] })
+                ?.point,
+        ).toBe(straight.end)
     })
 })
 

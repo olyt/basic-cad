@@ -8,6 +8,9 @@ import {
 import { type Vector2 } from '../geometry/math/vector'
 import { worldToScreen, type View } from './view-transform'
 
+/** A curve in one piece: a circle, or a line or arc on its own or in a polyline. */
+export type Piece = Circle | PolylineSegment
+
 /** Curves stroked in one color and width (1 pixel unless given) through a view. */
 export interface CurveLayer {
     readonly view: View
@@ -44,7 +47,7 @@ export function segmentsOf(curve: Curve): readonly PolylineSegment[] {
 }
 
 /** A curve's pieces: a circle whole, otherwise its lines and arcs in order. */
-export function piecesOf(curve: Curve): readonly (Circle | PolylineSegment)[] {
+export function piecesOf(curve: Curve): readonly Piece[] {
     return curve.type === 'circle' ? [curve] : segmentsOf(curve)
 }
 

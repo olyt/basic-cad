@@ -10,8 +10,8 @@ function segmentMidpoint(segment: PolylineSegment): Vector2 {
 }
 
 /** Snaps to the middle of lines, arcs and each polyline segment. */
-export const midpointSnap: SnapType = {
+export const midpointSnap = {
     kind: 'midpoint',
     trigger: 'point',
     points: (curves) => curves.flatMap(segmentsOf).map(segmentMidpoint),
-}
+} satisfies SnapType

@@ -39,6 +39,18 @@ function drawTriangle(
     context.stroke()
 }
 
+/** Draws a diagonal cross on the point, as CAD programs mark an intersection. */
+function drawCross(context: CanvasRenderingContext2D, { x, y }: Vector2): void {
+    const half = MARKER_SIZE / 2
+
+    context.beginPath()
+    context.moveTo(x - half, y - half)
+    context.lineTo(x + half, y + half)
+    context.moveTo(x + half, y - half)
+    context.lineTo(x - half, y + half)
+    context.stroke()
+}
+
 /** Outlines a circle on the point, as CAD programs mark a center. */
 function drawCircle(
     context: CanvasRenderingContext2D,
@@ -56,10 +68,11 @@ const SHAPES: Record<
 > = {
     endpoint: drawSquare,
     midpoint: drawTriangle,
+    intersection: drawCross,
     center: drawCircle,
 }
 
-/** Outlines the marker of the snap point's kind on the pixel nearest it. */
+/** Draws the marker of the snap point's kind on the pixel nearest it. */
 export function drawSnapMarker(
     context: CanvasRenderingContext2D,
     { kind, point }: SnapMarker,

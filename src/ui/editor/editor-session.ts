@@ -15,6 +15,7 @@ import { visibleExtents } from '@/viewport/extents'
 import { centerSnap } from '@/viewport/center-snap'
 import { endpointSnap } from '@/viewport/endpoint-snap'
 import { pickEntity, type WorldPick } from '@/viewport/hit-test'
+import { intersectionSnap } from '@/viewport/intersection-snap'
 import { midpointSnap } from '@/viewport/midpoint-snap'
 import { findSnap, type SnapType } from '@/viewport/snap'
 import { type Scene } from '@/viewport/viewport-engine'
@@ -22,7 +23,12 @@ import { type Scene } from '@/viewport/viewport-engine'
 const HISTORY_CAPACITY = 100
 
 /** The snap types that are on, in priority order. */
-const SNAP_TYPES: readonly SnapType[] = [endpointSnap, midpointSnap, centerSnap]
+const SNAP_TYPES: readonly SnapType[] = [
+    endpointSnap,
+    midpointSnap,
+    intersectionSnap,
+    centerSnap,
+]
 
 // Drawing units, so a millionth of a millimeter in a new drawing.
 export const MODEL_TOLERANCE: ModelTolerance = { distance: 1e-6 }

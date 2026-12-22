@@ -6,16 +6,19 @@ import { piecesOf } from './curves'
 import { entitiesNear, nearestWithin, type WorldPick } from './hit-test'
 
 /** The kinds of point the pointer snaps to. */
-export type SnapKind = 'endpoint' | 'midpoint' | 'center'
+export type SnapKind = 'endpoint' | 'midpoint' | 'intersection' | 'center'
+
+// A pixel, as the viewport snaps within 10: points this close look like one.
+const SAME_SPOT = 0.1
 
 /** What the pointer has to come near for a snap type to apply: one of its points, or the curve the point belongs to, as a circle for its center. */
 export type SnapTrigger = 'point' | 'curve'
 
-/** A kind of snap point, what triggers it, and where its exact points are on the given curves, in the curves' order. */
+/** A kind of snap point, what triggers it, and where its exact points are on the given curves; points out of reach of the pick may be left out. */
 export interface SnapType {
     readonly kind: SnapKind
     readonly trigger: SnapTrigger
-    readonly points: (curves: readonly Curve[]) => Vector2[]
+    readonly points: (curves: readonly Curve[], pick: WorldPick) => Vector2[]
 }
 
 /** An exact point the pointer snaps to, and its kind. */
@@ -31,8 +34,9 @@ export interface SnapTargets {
     readonly types: readonly SnapType[]
 }
 
-/** The curves near the pointer and the snap types to look for on them. */
+/** The pick, the curves near it and the snap types to look for on them. */
 interface SnapSearch {
+    readonly pick: WorldPick
     readonly curves: readonly Curve[]
     readonly types: readonly SnapType[]
 }
@@ -44,12 +48,9 @@ interface PieceSnap {
 }
 
 /** The points every snap type finds on the curves, type by type in priority order. */
-function snapPoints(
-    types: readonly SnapType[],
-    curves: readonly Curve[],
-): SnapPoint[] {
+function snapPoints({ types, curves, pick }: SnapSearch): SnapPoint[] {
     return types.flatMap(({ kind, points }) =>
-        points(curves).map((point) => ({ kind, point })),
+        points(curves, pick).map((point) => ({ kind, point })),
     )
 }
 
@@ -61,27 +62,44 @@ function triggeredBy(
     return types.filter((type) => type.trigger === trigger)
 }
 
-/** The point-triggered snap point nearest the pick point within the tolerance, if any. */
-function nearestPoint(
-    { curves, types }: SnapSearch,
+/** The snap point nearest the pick point within the tolerance, if any; on a tie the first wins. */
+function nearestToPick(
+    points: readonly SnapPoint[],
     pick: WorldPick,
 ): SnapPoint | undefined {
-    return nearestWithin(snapPoints(types, curves), {
+    return nearestWithin(points, {
         measure: ({ point }) => distance(point, pick.point),
         tolerance: pick.tolerance,
     })
 }
 
-/** The curve-triggered snap point on the piece nearest the pick point within the tolerance, if any. Each piece of a polyline counts on its own. */
-function touchedPiece(
-    { curves, types }: SnapSearch,
-    pick: WorldPick,
-): SnapPoint | undefined {
-    const found: PieceSnap[] = curves
-        .flatMap(piecesOf)
-        .flatMap((piece) =>
-            snapPoints(types, [piece]).map((snap) => ({ snap, piece })),
+/** The point-triggered snap point nearest the pick point within the tolerance, if any. Where types find points on the same spot, the earlier type's wins. */
+function nearestPoint(search: SnapSearch): SnapPoint | undefined {
+    const { types, pick } = search
+    const candidates = types.flatMap(
+        (type) =>
+            nearestToPick(snapPoints({ ...search, types: [type] }), pick) ?? [],
+    )
+    const nearest = nearestToPick(candidates, pick)
+
+    return (
+        nearest &&
+        candidates.find(
+            ({ point }) =>
+                distance(point, nearest.point) <= pick.tolerance * SAME_SPOT,
         )
+    )
+}
+
+/** The curve-triggered snap point on the piece nearest the pick point within the tolerance, if any. Each piece of a polyline counts on its own. */
+function touchedPiece(search: SnapSearch): SnapPoint | undefined {
+    const { curves, pick } = search
+    const found: PieceSnap[] = curves.flatMap(piecesOf).flatMap((piece) =>
+        snapPoints({ ...search, curves: [piece] }).map((snap) => ({
+            snap,
+            piece,
+        })),
+    )
 
     return nearestWithin(found, {
         measure: ({ piece }) => closestPoint(piece, pick.point).distance,
@@ -89,7 +107,7 @@ function touchedPiece(
     })?.snap
 }
 
-/** The snap point for the pick. A point-triggered one wins: the nearest within the tolerance, on a tie the earlier type, then the drawing's curves before the extra ones. Otherwise the curve the pointer touches gives one, the nearest curve first. Hidden and frozen layers are not snapped to; locked ones are. */
+/** The snap point for the pick. A point-triggered one wins: the nearest within the tolerance; on the same spot or a tie the earlier type, then the drawing's curves before the extra ones. Otherwise the curve the pointer touches gives one, the nearest curve first. Hidden and frozen layers are not snapped to; locked ones are. */
 export function findSnap(
     { document, extra, types }: SnapTargets,
     pick: WorldPick,
@@ -98,7 +116,7 @@ export function findSnap(
     const curves = [...near, ...extra]
 
     return (
-        nearestPoint({ curves, types: triggeredBy(types, 'point') }, pick) ??
-        touchedPiece({ curves, types: triggeredBy(types, 'curve') }, pick)
+        nearestPoint({ curves, pick, types: triggeredBy(types, 'point') }) ??
+        touchedPiece({ curves, pick, types: triggeredBy(types, 'curve') })
     )
 }
