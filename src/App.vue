@@ -38,6 +38,7 @@ import { useDrawingSave } from './ui/files/use-drawing-save'
 
 const cursor = shallowRef<Vector2>()
 const session = shallowRef(createEditorSession())
+const ortho = shallowRef(false)
 const pendingDialog = shallowRef<PickedDrawing | 'new'>()
 const report = computed(() => {
     if (pendingDialog.value === 'new') {
@@ -63,7 +64,9 @@ const { save, saveAs, resetSave, saving, unsaved, fileStatus, diskSave } =
 
         showReport({ report })
     })
-const scene = computed(() => sessionScene(session.value))
+const scene = computed(() =>
+    sessionScene(session.value, { ortho: ortho.value }),
+)
 const viewport =
     useTemplateRef<InstanceType<typeof DrawingViewport>>('viewport')
 const picker = useTemplateRef<InstanceType<typeof FilePicker>>('picker')
@@ -166,6 +169,11 @@ function redo(): void {
     session.value = redoSession(session.value)
 }
 
+/** Turns ortho mode on or off, also while a command runs. */
+function toggleOrtho(): void {
+    ortho.value = !ortho.value
+}
+
 /** Fits everything visible in the viewport. */
 function zoomExtents(): void {
     viewport.value?.zoomExtents()
@@ -204,8 +212,15 @@ function zoomExtents(): void {
         :paused="report !== undefined"
         @change="session = $event"
         @save="save"
+        @toggle-ortho="toggleOrtho"
     />
-    <StatusBar :cursor="cursor" :file-status="fileStatus" :unsaved="unsaved" />
+    <StatusBar
+        :cursor="cursor"
+        :file-status="fileStatus"
+        :unsaved="unsaved"
+        :ortho="ortho"
+        @toggle-ortho="toggleOrtho"
+    />
     <FilePicker ref="picker" @pick="readFile" />
     <ImportReportDialog
         v-if="report"

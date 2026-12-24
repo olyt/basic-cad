@@ -39,6 +39,7 @@ const emptyScene: Scene = {
     content: () => ({ curves: [], selected: [] }),
     preview: () => [],
     snap: () => undefined,
+    constrain: (point) => point,
     extents: () => undefined,
 }
 
@@ -573,6 +574,57 @@ describe('drawing viewport lifecycle', () => {
         expect(onPick).toHaveBeenLastCalledWith({
             point: target,
             tolerance: 5 / 1.2,
+        })
+        app.unmount()
+    })
+
+    it('constrains the preview and a click, but not the crosshair, the cursor or a snapped point', () => {
+        const browser = viewportBrowser()
+        const onPick = vi.fn()
+        const onCursor = vi.fn()
+        const target = { x: 3, y: 4 }
+        const snap = vi.fn((): SnapPoint | undefined => undefined)
+        const preview = vi.fn((): readonly Curve[] => [])
+        const constrain = ({ x }: Vector2) => ({ x, y: 7 })
+        const at = { button: 0, pointerId: 1, clientX: 120, clientY: 60 }
+        const app = mountViewport(browser, {
+            onPick,
+            onCursor,
+            scene: shallowRef<Scene>({
+                ...emptyScene,
+                preview,
+                snap,
+                constrain,
+            }),
+        })
+
+        browser.flushFrame()
+        browser.dispatch('pointermove', at)
+        browser.flushFrame()
+        browser.dispatch('pointerdown', at)
+        expect(snap.mock.calls).toEqual([
+            [{ point: { x: 0, y: 30 }, tolerance: 10 }],
+            [{ point: { x: 0, y: 30 }, tolerance: 10 }],
+        ])
+        expect(preview).toHaveBeenLastCalledWith({ x: 0, y: 7 })
+        expect(onPick).toHaveBeenLastCalledWith({
+            point: { x: 0, y: 7 },
+            tolerance: 5,
+        })
+        expect(onCursor).toHaveBeenLastCalledWith({ x: 0, y: 30 })
+        expect(drawCrosshair).toHaveBeenLastCalledWith(
+            browser.overlayContext,
+            expect.objectContaining({ point: { x: 110, y: 40 } }),
+        )
+
+        snap.mockReturnValue({ kind: 'endpoint', point: target })
+        browser.dispatch('pointermove', { ...at, clientX: 121 })
+        browser.flushFrame()
+        browser.dispatch('pointerdown', at)
+        expect(preview).toHaveBeenLastCalledWith(target)
+        expect(onPick).toHaveBeenLastCalledWith({
+            point: target,
+            tolerance: 5,
         })
         app.unmount()
     })

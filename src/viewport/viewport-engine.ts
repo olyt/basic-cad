@@ -46,11 +46,12 @@ export interface SceneContent {
     readonly selected: readonly Curve[]
 }
 
-/** What the viewport draws: the content in view, and the preview that follows the pointer's world position. `snap` gives the exact point a pick near the pointer snaps to and its kind, if any; `extents` gives the box around everything visible, if anything is. */
+/** What the viewport draws: the content in view, and the preview that follows the pointer's world position. `snap` gives the exact point a pick near the pointer snaps to and its kind, if any; `constrain` gives the point a pointer that snaps to nothing counts as, such as on an ortho axis; `extents` gives the box around everything visible, if anything is. */
 export interface Scene {
     readonly content: (bounds: BoundingBox) => SceneContent
     readonly preview: (pointer: Vector2) => readonly Curve[]
     readonly snap: (pick: WorldPick) => SnapPoint | undefined
+    readonly constrain: (point: Vector2) => Vector2
     readonly extents: () => BoundingBox | undefined
 }
 
@@ -64,6 +65,7 @@ const EMPTY_SCENE: Scene = {
     content: () => ({ curves: [], selected: [] }),
     preview: () => [],
     snap: () => undefined,
+    constrain: (point) => point,
     extents: () => undefined,
 }
 
@@ -261,14 +263,16 @@ export class ViewportEngine {
         }
     }
 
-    /** Reports the world point under a left click, or the point it snaps to, and how far from it a few pixels reach. */
+    /** Reports the world point of a left click, snapped or constrained by the scene, and how far from it a few pixels reach. */
     private pickPoint(event: PointerEvent): void {
         const bounds = this.canvas.getBoundingClientRect()
         const view = viewThrough(this.camera, bounds)
         const point = screenToWorld(view, canvasPoint(event, bounds))
 
         this.handlers.onPick({
-            point: snapTarget(this.scene, { view, point })?.point ?? point,
+            point:
+                snapTarget(this.scene, { view, point })?.point ??
+                this.scene.constrain(point),
             tolerance: PICK_TOLERANCE_PIXELS / view.scale,
         })
     }
@@ -453,7 +457,9 @@ export class ViewportEngine {
 
         drawCurves(context, {
             view,
-            curves: frame.scene.preview(snapped?.point ?? point),
+            curves: frame.scene.preview(
+                snapped?.point ?? frame.scene.constrain(point),
+            ),
             color: PREVIEW_COLOR,
         })
 

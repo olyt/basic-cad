@@ -94,6 +94,7 @@ function pointStep(drawing: LineDrawing): CommandStep {
 
     return {
         prompt: last === undefined ? FIRST_PROMPT : NEXT_PROMPT,
+        base: last,
         kept,
         accept: (input) =>
             input.kind === 'enter'

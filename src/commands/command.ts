@@ -58,6 +58,8 @@ export type CommandOutcome = NextStep | CommandDone | InputRejected
 /** One state of a running command. */
 export interface CommandStep {
     readonly prompt: string
+    /** The point the next one is drawn from, once there is one; ortho mode locks the pointer to its axes. */
+    readonly base?: Vector2
     /** What Escape commits. Without it, Escape discards the command's work. */
     readonly kept?: DocumentChanges
     accept(input: CommandInput): CommandOutcome

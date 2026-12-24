@@ -2,11 +2,27 @@
 import { type Vector2 } from '@/geometry/math/vector'
 import { DISPLAY_PRECISION, formatPoint } from '../coordinate-format'
 
-defineProps<{ cursor?: Vector2; fileStatus?: string; unsaved: boolean }>()
+defineProps<{
+    cursor?: Vector2
+    fileStatus?: string
+    unsaved: boolean
+    ortho: boolean
+}>()
+
+const emit = defineEmits<{ toggleOrtho: [] }>()
 </script>
 
 <template>
     <footer class="status-bar">
+        <button
+            type="button"
+            class="mode"
+            :aria-pressed="ortho"
+            title="Ortho (F8)"
+            @click="emit('toggleOrtho')"
+        >
+            Ortho
+        </button>
         <output
             v-if="cursor"
             class="cursor-coordinates"
@@ -36,6 +52,32 @@ defineProps<{ cursor?: Vector2; fileStatus?: string; unsaved: boolean }>()
     border-top: 1px solid #33404e;
     font-size: 12px;
     line-height: 20px;
+}
+
+.mode {
+    flex-shrink: 0;
+    padding: 0 8px;
+    border: 1px solid #33404e;
+    border-radius: 4px;
+    color: #9fb0c2;
+    background: none;
+    font: inherit;
+    line-height: 18px;
+}
+
+.mode:hover {
+    background: #2a3643;
+}
+
+.mode[aria-pressed='true'] {
+    border-color: #4d6a88;
+    color: inherit;
+    background: #2c4258;
+}
+
+.mode:focus-visible {
+    outline: 2px solid #7fb4e6;
+    outline-offset: 1px;
 }
 
 .cursor-coordinates {

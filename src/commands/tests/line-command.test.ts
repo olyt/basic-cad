@@ -158,6 +158,18 @@ describe('LINE command', () => {
         })
     })
 
+    it('draws from the last point, once there is one', () => {
+        expect(drawLine([]).active?.step.base).toBeUndefined()
+        expect(drawLine([point(1, 2)]).active?.step.base).toEqual({
+            x: 1,
+            y: 2,
+        })
+        expect(drawLine([point(1, 2), point(4, 6)]).active?.step.base).toEqual({
+            x: 4,
+            y: 6,
+        })
+    })
+
     it('previews the next segment from the last point to the pointer', () => {
         expect(previewAt(drawLine([]), { x: 4, y: 4 })).toEqual([])
         expect(previewAt(drawLine([point(1, 2)]), { x: 4, y: 6 })).toEqual([

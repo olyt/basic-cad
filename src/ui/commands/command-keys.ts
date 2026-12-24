@@ -27,7 +27,7 @@ export interface CommandLineState {
     readonly text: string
 }
 
-/** A report pauses command input and save requests. */
+/** A report pauses command input, save requests and the ortho key. */
 export interface CommandKeysOptions {
     readonly session: () => CommandSession
     readonly paused: () => boolean
@@ -35,6 +35,7 @@ export interface CommandKeysOptions {
     readonly input: Readonly<ShallowRef<HTMLInputElement | null>>
     readonly onChange: (session: CommandSession) => void
     readonly onSave?: () => void
+    readonly onToggleOrtho?: () => void
 }
 
 type KeyHandler = (
@@ -67,6 +68,11 @@ function isSaveShortcut(press: KeyPress): boolean {
     const ctrlOrCmd = press.ctrlKey !== press.metaKey
 
     return ctrlOrCmd && !press.altKey && !press.shiftKey && isLetter(press, 's')
+}
+
+/** Whether a press is F8 alone, AutoCAD's ortho key. */
+function isOrthoKey(press: KeyPress): boolean {
+    return press.key === 'F8' && isPlain(press) && !press.shiftKey
 }
 
 /** Undo for Ctrl/Cmd+Z, Redo with Shift as well, or undefined for any other press. */
@@ -224,9 +230,19 @@ function keyPress(event: KeyboardEvent, focus: KeyFocus): KeyPress {
     return { key, code, ctrlKey, metaKey, altKey, shiftKey, focus }
 }
 
+/** Takes the key from the browser and runs the action, but not again while the key is held. */
+function runShortcut(event: KeyboardEvent, action?: () => void): void {
+    event.preventDefault()
+
+    if (!event.repeat) {
+        action?.()
+    }
+}
+
 /** While the component is mounted, the window's key presses reach the command line before the focused control, and typing moves to it. */
 export function useCommandKeys(options: CommandKeysOptions): void {
-    const { session, paused, text, input, onChange, onSave } = options
+    const { session, paused, text, input, onChange } = options
+    const { onSave, onToggleOrtho } = options
 
     const onKeydown = (event: KeyboardEvent) => {
         // Enter also confirms text composed with an input method.
@@ -238,16 +254,18 @@ export function useCommandKeys(options: CommandKeysOptions): void {
 
         if (isSaveShortcut(press)) {
             // Suppress the browser's Save Page dialog even while a report is open.
-            event.preventDefault()
-
-            if (!event.repeat && !paused()) {
-                onSave?.()
-            }
+            runShortcut(event, paused() ? undefined : onSave)
 
             return
         }
 
         if (paused()) {
+            return
+        }
+
+        if (isOrthoKey(press)) {
+            runShortcut(event, onToggleOrtho)
+
             return
         }
 

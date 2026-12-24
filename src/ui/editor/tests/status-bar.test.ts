@@ -1,5 +1,5 @@
 import { createRenderer, h, nextTick, shallowRef } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { type Vector2 } from '@/geometry/math/vector'
 import StatusBar from '../components/StatusBar.vue'
 
@@ -27,9 +27,11 @@ function mountStatusBar() {
         cursor?: Vector2
         fileStatus?: string
         unsaved: boolean
+        ortho?: boolean
     }>({
         unsaved: false,
     })
+    const onToggleOrtho = vi.fn()
     const root = node('root')
     const renderer = createRenderer<TestNode, TestNode>({
         createElement: (tag) => node(tag),
@@ -68,18 +70,44 @@ function mountStatusBar() {
             return siblings[siblings.indexOf(child) + 1] ?? null
         },
     })
-    const app = renderer.createApp(() => h(StatusBar, state.value))
+    const app = renderer.createApp(() =>
+        h(StatusBar, { ortho: false, ...state.value, onToggleOrtho }),
+    )
 
     app.mount(root)
 
-    /** The status bar's items, skipping comments left by v-if. */
+    /** The status bar's items after the Ortho button, skipping comments left by v-if. */
     const items = () =>
-        root.children[0]!.children.filter(({ tag }) => tag !== '#comment')
+        root.children[0]!.children.slice(1).filter(
+            ({ tag }) => tag !== '#comment',
+        )
+    const orthoButton = root.children[0]!.children[0]!
 
-    return { app, state, items }
+    return { app, state, items, orthoButton, onToggleOrtho }
 }
 
 describe('status bar', () => {
+    it('has an Ortho button that shows whether ortho is on and asks to toggle it', async () => {
+        const { app, state, orthoButton, onToggleOrtho } = mountStatusBar()
+
+        expect(orthoButton.tag).toBe('button')
+        expect(textOf(orthoButton)).toBe('Ortho')
+        expect(orthoButton.props).toMatchObject({
+            title: 'Ortho (F8)',
+            'aria-pressed': false,
+        })
+
+        state.value = { unsaved: false, ortho: true }
+        await nextTick()
+        expect(orthoButton.props['aria-pressed']).toBe(true)
+
+        const click = orthoButton.props.onClick as () => void
+
+        click()
+        expect(onToggleOrtho).toHaveBeenCalledTimes(1)
+        app.unmount()
+    })
+
     it('shows "Unsaved changes" only while there are any, after the cursor coordinates', async () => {
         const { app, state, items } = mountStatusBar()
 

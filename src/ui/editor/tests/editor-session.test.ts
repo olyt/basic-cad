@@ -260,6 +260,34 @@ describe('editor session', () => {
         ).toEqual({ kind: 'endpoint', point: { x: 3, y: 4 } })
     })
 
+    it('with ortho on, keeps the pointer on the axes through the point a command draws from', () => {
+        const session = createEditorSession('editor')
+        const started = startCommand(session, lineCommand)
+        const running = sendInput(started, point(10, 20))
+        const pointer = { x: 13, y: 21 }
+        const constrained = (from: CommandSession, ortho: boolean) =>
+            sessionScene(from, { ortho }).constrain(pointer)
+
+        expect(constrained(running, true)).toEqual({ x: 13, y: 20 })
+        expect(constrained(running, false)).toEqual(pointer)
+        expect(constrained(started, true)).toEqual(pointer)
+        expect(constrained(session, true)).toEqual(pointer)
+        expect(sessionScene(running).constrain(pointer)).toEqual(pointer)
+    })
+
+    it('with ortho on, leaves the first point of the next line free', () => {
+        const committed = sendInput(drawing([point(0, 0), point(5, 0)]), {
+            kind: 'enter',
+        })
+        const next = startCommand(committed, lineCommand)
+        const pointer = { x: 9, y: 3 }
+
+        expect(next.lastPoint).toEqual({ x: 5, y: 0 })
+        expect(sessionScene(next, { ortho: true }).constrain(pointer)).toEqual(
+            pointer,
+        )
+    })
+
     it('starts a segment exactly on the endpoint a click snaps to', () => {
         const committed = sendInput(drawing([point(0, 0), point(0.1, 0.7)]), {
             kind: 'enter',

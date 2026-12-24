@@ -332,6 +332,7 @@ function mountKeys(session: CommandSession, initialText = '') {
     const text = ref(initialText)
     const paused = ref(false)
     const onSave = vi.fn()
+    const onToggleOrtho = vi.fn()
     const commandLine = { focus: vi.fn() }
     const input = shallowRef(commandLine as unknown as HTMLInputElement)
 
@@ -364,6 +365,7 @@ function mountKeys(session: CommandSession, initialText = '') {
                 input,
                 onChange: (next) => (state.value = next),
                 onSave,
+                onToggleOrtho,
             })
 
             return () => null
@@ -390,7 +392,17 @@ function mountKeys(session: CommandSession, initialText = '') {
         return preventDefault.mock.calls.length > 0
     }
 
-    return { app, state, text, paused, commandLine, listeners, press, onSave }
+    return {
+        app,
+        state,
+        text,
+        paused,
+        commandLine,
+        listeners,
+        press,
+        onSave,
+        onToggleOrtho,
+    }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -432,6 +444,36 @@ describe('command line keys in the window', () => {
         paused.value = true
         expect(press('s', ctrl)).toBe(true)
         expect(onSave).not.toHaveBeenCalled()
+        app.unmount()
+    })
+
+    it('toggles ortho once per F8 press from anywhere, leaving the command and typed text alone', () => {
+        const { app, state, text, commandLine, press, onToggleOrtho } =
+            mountKeys(drawing([point(0, 0)]), '100,')
+        const before = state.value
+
+        expect(press('F8')).toBe(true)
+        expect(press('F8', { target: commandLine })).toBe(true)
+        expect(press('F8', { target: new TestElement(['button']) })).toBe(true)
+        expect(onToggleOrtho).toHaveBeenCalledTimes(3)
+        expect(press('F8', { repeat: true })).toBe(true)
+        expect(onToggleOrtho).toHaveBeenCalledTimes(3)
+        expect(state.value).toBe(before)
+        expect(text.value).toBe('100,')
+        app.unmount()
+    })
+
+    it('leaves F8 to the browser with a modifier or while paused', () => {
+        const { app, paused, press, onToggleOrtho } = mountKeys(
+            createEditorSession('keys'),
+        )
+
+        expect(press('F8', ctrl)).toBe(false)
+        expect(press('F8', { shiftKey: true })).toBe(false)
+        expect(press('F9')).toBe(false)
+        paused.value = true
+        expect(press('F8')).toBe(false)
+        expect(onToggleOrtho).not.toHaveBeenCalled()
         app.unmount()
     })
 
