@@ -28,10 +28,11 @@ function mountStatusBar() {
         fileStatus?: string
         unsaved: boolean
         ortho?: boolean
+        gridSnap?: boolean
     }>({
         unsaved: false,
     })
-    const onToggleOrtho = vi.fn()
+    const handlers = { onToggleOrtho: vi.fn(), onToggleGridSnap: vi.fn() }
     const root = node('root')
     const renderer = createRenderer<TestNode, TestNode>({
         createElement: (tag) => node(tag),
@@ -71,42 +72,65 @@ function mountStatusBar() {
         },
     })
     const app = renderer.createApp(() =>
-        h(StatusBar, { ortho: false, ...state.value, onToggleOrtho }),
+        h(StatusBar, {
+            ortho: false,
+            gridSnap: false,
+            ...state.value,
+            ...handlers,
+        }),
     )
 
     app.mount(root)
 
-    /** The status bar's items after the Ortho button, skipping comments left by v-if. */
+    /** The status bar's items after the mode buttons, skipping comments left by v-if. */
     const items = () =>
-        root.children[0]!.children.slice(1).filter(
+        root.children[0]!.children.slice(2).filter(
             ({ tag }) => tag !== '#comment',
         )
-    const orthoButton = root.children[0]!.children[0]!
+    const modeButtons = root.children[0]!.children.slice(0, 2)
 
-    return { app, state, items, orthoButton, onToggleOrtho }
+    return { app, state, items, modeButtons, handlers }
 }
 
 describe('status bar', () => {
-    it('has an Ortho button that shows whether ortho is on and asks to toggle it', async () => {
-        const { app, state, orthoButton, onToggleOrtho } = mountStatusBar()
-
-        expect(orthoButton.tag).toBe('button')
-        expect(textOf(orthoButton)).toBe('Ortho')
-        expect(orthoButton.props).toMatchObject({
+    it.each([
+        {
+            label: 'Ortho',
             title: 'Ortho (F8)',
-            'aria-pressed': false,
-        })
+            mode: { ortho: true },
+            handler: 'onToggleOrtho',
+        },
+        {
+            label: 'Grid snap',
+            title: 'Grid snap (10 units)',
+            mode: { gridSnap: true },
+            handler: 'onToggleGridSnap',
+        },
+    ] as const)(
+        'has a button for $label that shows whether it is on and asks to toggle it',
+        async ({ label, title, mode, handler }) => {
+            const { app, state, modeButtons, handlers } = mountStatusBar()
+            const button = modeButtons.find((item) => textOf(item) === label)!
+            const pressed = () =>
+                modeButtons
+                    .filter(({ props }) => props['aria-pressed'] === true)
+                    .map(textOf)
 
-        state.value = { unsaved: false, ortho: true }
-        await nextTick()
-        expect(orthoButton.props['aria-pressed']).toBe(true)
+            expect(button.tag).toBe('button')
+            expect(button.props.title).toBe(title)
+            expect(pressed()).toEqual([])
 
-        const click = orthoButton.props.onClick as () => void
+            state.value = { unsaved: false, ...mode }
+            await nextTick()
+            expect(pressed()).toEqual([label])
 
-        click()
-        expect(onToggleOrtho).toHaveBeenCalledTimes(1)
-        app.unmount()
-    })
+            const click = button.props.onClick as () => void
+
+            click()
+            expect(handlers[handler]).toHaveBeenCalledTimes(1)
+            app.unmount()
+        },
+    )
 
     it('shows "Unsaved changes" only while there are any, after the cursor coordinates', async () => {
         const { app, state, items } = mountStatusBar()

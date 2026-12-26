@@ -39,6 +39,7 @@ import { useDrawingSave } from './ui/files/use-drawing-save'
 const cursor = shallowRef<Vector2>()
 const session = shallowRef(createEditorSession())
 const ortho = shallowRef(false)
+const gridSnap = shallowRef(false)
 const pendingDialog = shallowRef<PickedDrawing | 'new'>()
 const report = computed(() => {
     if (pendingDialog.value === 'new') {
@@ -65,7 +66,10 @@ const { save, saveAs, resetSave, saving, unsaved, fileStatus, diskSave } =
         showReport({ report })
     })
 const scene = computed(() =>
-    sessionScene(session.value, { ortho: ortho.value }),
+    sessionScene(session.value, {
+        ortho: ortho.value,
+        gridSnap: gridSnap.value,
+    }),
 )
 const viewport =
     useTemplateRef<InstanceType<typeof DrawingViewport>>('viewport')
@@ -174,6 +178,11 @@ function toggleOrtho(): void {
     ortho.value = !ortho.value
 }
 
+/** Turns grid snap on or off, also while a command runs. */
+function toggleGridSnap(): void {
+    gridSnap.value = !gridSnap.value
+}
+
 /** Fits everything visible in the viewport. */
 function zoomExtents(): void {
     viewport.value?.zoomExtents()
@@ -219,7 +228,9 @@ function zoomExtents(): void {
         :file-status="fileStatus"
         :unsaved="unsaved"
         :ortho="ortho"
+        :grid-snap="gridSnap"
         @toggle-ortho="toggleOrtho"
+        @toggle-grid-snap="toggleGridSnap"
     />
     <FilePicker ref="picker" @pick="readFile" />
     <ImportReportDialog

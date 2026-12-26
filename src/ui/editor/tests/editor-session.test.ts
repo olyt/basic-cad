@@ -266,7 +266,7 @@ describe('editor session', () => {
         const running = sendInput(started, point(10, 20))
         const pointer = { x: 13, y: 21 }
         const constrained = (from: CommandSession, ortho: boolean) =>
-            sessionScene(from, { ortho }).constrain(pointer)
+            sessionScene(from, { ortho, gridSnap: false }).constrain(pointer)
 
         expect(constrained(running, true)).toEqual({ x: 13, y: 20 })
         expect(constrained(running, false)).toEqual(pointer)
@@ -283,9 +283,36 @@ describe('editor session', () => {
         const pointer = { x: 9, y: 3 }
 
         expect(next.lastPoint).toEqual({ x: 5, y: 0 })
-        expect(sessionScene(next, { ortho: true }).constrain(pointer)).toEqual(
-            pointer,
-        )
+
+        const scene = sessionScene(next, { ortho: true, gridSnap: false })
+
+        expect(scene.constrain(pointer)).toEqual(pointer)
+    })
+
+    it('with grid snap on, keeps every point a command asks for on the grid, and leaves the pointer free otherwise', () => {
+        const session = createEditorSession('editor')
+        const started = startCommand(session, lineCommand)
+        const running = sendInput(started, point(3, 4))
+        const constrained = (from: CommandSession, gridSnap: boolean) =>
+            sessionScene(from, { ortho: false, gridSnap }).constrain({
+                x: 13,
+                y: 26,
+            })
+
+        expect(constrained(started, true)).toEqual({ x: 10, y: 30 })
+        expect(constrained(running, true)).toEqual({ x: 10, y: 30 })
+        expect(constrained(running, false)).toEqual({ x: 13, y: 26 })
+        expect(constrained(session, true)).toEqual({ x: 13, y: 26 })
+    })
+
+    it('with grid snap and ortho on, moves along the ortho line in grid steps', () => {
+        const { constrain } = sessionScene(drawing([point(3, 4)]), {
+            ortho: true,
+            gridSnap: true,
+        })
+
+        expect(constrain({ x: 18, y: 9 })).toEqual({ x: 20, y: 4 })
+        expect(constrain({ x: 9, y: 11 })).toEqual({ x: 3, y: 10 })
     })
 
     it('starts a segment exactly on the endpoint a click snaps to', () => {

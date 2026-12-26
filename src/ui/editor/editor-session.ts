@@ -14,6 +14,7 @@ import { drawingContent } from '@/viewport/drawing-content'
 import { visibleExtents } from '@/viewport/extents'
 import { centerSnap } from '@/viewport/center-snap'
 import { endpointSnap } from '@/viewport/endpoint-snap'
+import { gridPoint } from '@/viewport/grid-snap'
 import { pickEntity, type WorldPick } from '@/viewport/hit-test'
 import { intersectionSnap } from '@/viewport/intersection-snap'
 import { midpointSnap } from '@/viewport/midpoint-snap'
@@ -34,7 +35,10 @@ const SNAP_TYPES: readonly SnapType[] = [
 /** The drafting modes the user turns on and off, which outlast commands and drawings. */
 export interface DraftingModes {
     readonly ortho: boolean
+    readonly gridSnap: boolean
 }
+
+const NO_MODES: DraftingModes = { ortho: false, gridSnap: false }
 
 // Drawing units, so a millionth of a millimeter in a new drawing.
 export const MODEL_TOLERANCE: ModelTolerance = { distance: 1e-6 }
@@ -95,15 +99,16 @@ export function prepareForSave(session: CommandSession): CommandSession {
         : { ...session, message: finished.message }
 }
 
-/** The drawing in view with what the running command keeps and the selection, the command's preview, snapping while a command asks for a point, ortho from the point it draws from, and the extents of what is visible. */
+/** The drawing in view with what the running command keeps and the selection, the command's preview, snapping to objects and to the grid while a command asks for a point, ortho from the point it draws from, and the extents of what is visible. */
 export function sessionScene(
     session: CommandSession,
-    { ortho }: DraftingModes = { ortho: false },
+    { ortho, gridSnap }: DraftingModes = NO_MODES,
 ): Scene {
     const { history, active, selection } = session
     const keptEntities = active?.step.kept?.entities?.creates ?? []
     const kept = keptEntities.map(({ geometry }) => geometry)
     const orthoBase = ortho ? active?.step.base : undefined
+    const usesGrid = gridSnap && active !== undefined
     const targets = {
         document: history.document,
         extra: kept,
@@ -120,8 +125,13 @@ export function sessionScene(
         preview: (pointer) => active?.step.preview?.(pointer) ?? [],
         snap: (pick) =>
             active === undefined ? undefined : findSnap(targets, pick),
-        constrain: (point) =>
-            orthoBase === undefined ? point : orthoPoint(orthoBase, point),
+        constrain: (pointer) => {
+            const target = usesGrid ? gridPoint(pointer) : pointer
+
+            return orthoBase === undefined
+                ? target
+                : orthoPoint(orthoBase, { pointer, target })
+        },
         extents: () => visibleExtents(history.document, kept),
     }
 }

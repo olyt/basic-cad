@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { type Vector2 } from '@/geometry/math/vector'
+import { GRID_SNAP_SPACING } from '@/viewport/grid-snap'
 import { DISPLAY_PRECISION, formatPoint } from '../coordinate-format'
 
 defineProps<{
@@ -7,9 +8,10 @@ defineProps<{
     fileStatus?: string
     unsaved: boolean
     ortho: boolean
+    gridSnap: boolean
 }>()
 
-const emit = defineEmits<{ toggleOrtho: [] }>()
+const emit = defineEmits<{ toggleOrtho: []; toggleGridSnap: [] }>()
 </script>
 
 <template>
@@ -22,6 +24,15 @@ const emit = defineEmits<{ toggleOrtho: [] }>()
             @click="emit('toggleOrtho')"
         >
             Ortho
+        </button>
+        <button
+            type="button"
+            class="mode"
+            :aria-pressed="gridSnap"
+            :title="`Grid snap (${GRID_SNAP_SPACING} units)`"
+            @click="emit('toggleGridSnap')"
+        >
+            Grid snap
         </button>
         <output
             v-if="cursor"
