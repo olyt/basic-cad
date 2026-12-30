@@ -8,6 +8,7 @@ import {
 } from '@/commands/command-session'
 import { eraseCommand } from '@/commands/erase-command'
 import { submitTypedInput } from '@/commands/typed-input'
+import { type Vector2 } from '@/geometry/math/vector'
 import { COMMANDS } from './tools'
 
 /** Where a key press lands: the command line, a button, another field, or the rest of the page. */
@@ -21,10 +22,11 @@ export interface KeyPress extends Pick<
     readonly focus: KeyFocus
 }
 
-/** The session and the command line's text. */
+/** The session, the command line's text, and the point a click would give now, for a typed distance. */
 export interface CommandLineState {
     readonly session: CommandSession
     readonly text: string
+    readonly aim?: () => Vector2 | undefined
 }
 
 /** A report pauses command input, save requests and the ortho key. */
@@ -33,6 +35,7 @@ export interface CommandKeysOptions {
     readonly paused: () => boolean
     readonly text: Ref<string>
     readonly input: Readonly<ShallowRef<HTMLInputElement | null>>
+    readonly aim?: () => Vector2 | undefined
     readonly onChange: (session: CommandSession) => void
     readonly onSave?: () => void
     readonly onToggleOrtho?: () => void
@@ -106,7 +109,8 @@ function submitKey(
         return undefined
     }
 
-    const typed = { text: state.text, registry: COMMANDS }
+    const { text, aim } = state
+    const typed = { text, aim, registry: COMMANDS }
 
     return { session: submitTypedInput(state.session, typed), text: '' }
 }
@@ -241,7 +245,7 @@ function runShortcut(event: KeyboardEvent, action?: () => void): void {
 
 /** While the component is mounted, the window's key presses reach the command line before the focused control, and typing moves to it. */
 export function useCommandKeys(options: CommandKeysOptions): void {
-    const { session, paused, text, input, onChange } = options
+    const { session, paused, text, input, aim, onChange } = options
     const { onSave, onToggleOrtho } = options
 
     const onKeydown = (event: KeyboardEvent) => {
@@ -270,7 +274,7 @@ export function useCommandKeys(options: CommandKeysOptions): void {
         }
 
         const next = pressCommandKey(
-            { session: session(), text: text.value },
+            { session: session(), text: text.value, aim },
             press,
         )
 

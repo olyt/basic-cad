@@ -116,6 +116,11 @@ function snapTarget(
     return scene.snap({ point, tolerance: SNAP_TOLERANCE_PIXELS / view.scale })
 }
 
+/** The point a pointer at a world point gives: the one it snaps to, or else the one the scene constrains it to. */
+function aimedPoint(scene: Scene, at: { view: View; point: Vector2 }): Vector2 {
+    return snapTarget(scene, at)?.point ?? scene.constrain(at.point)
+}
+
 /** Whether the second press follows the first quickly and in about the same place. */
 function isDoubleClick(first: Press | undefined, second: Press): boolean {
     if (first === undefined) {
@@ -263,6 +268,21 @@ export class ViewportEngine {
         }
     }
 
+    /** The world point a left click at the pointer would report, or undefined while the pointer is outside the viewport. */
+    aim(): Vector2 | undefined {
+        if (this.pointer === undefined) {
+            return undefined
+        }
+
+        const bounds = this.canvas.getBoundingClientRect()
+        const view = viewThrough(this.camera, bounds)
+
+        return aimedPoint(this.scene, {
+            view,
+            point: screenToWorld(view, this.pointer),
+        })
+    }
+
     /** Reports the world point of a left click, snapped or constrained by the scene, and how far from it a few pixels reach. */
     private pickPoint(event: PointerEvent): void {
         const bounds = this.canvas.getBoundingClientRect()
@@ -270,9 +290,7 @@ export class ViewportEngine {
         const point = screenToWorld(view, canvasPoint(event, bounds))
 
         this.handlers.onPick({
-            point:
-                snapTarget(this.scene, { view, point })?.point ??
-                this.scene.constrain(point),
+            point: aimedPoint(this.scene, { view, point }),
             tolerance: PICK_TOLERANCE_PIXELS / view.scale,
         })
     }

@@ -1,6 +1,7 @@
 import { perpendicular, scale, type Vector2 } from '../geometry/math/vector'
 
-export type CoordinateInputKind = 'absolute' | 'relative' | 'invalid'
+export type CoordinateInputKind =
+    'absolute' | 'relative' | 'distance' | 'invalid'
 
 interface InputOf<Kind extends CoordinateInputKind> {
     readonly kind: Kind
@@ -16,20 +17,28 @@ export interface RelativeOffset extends InputOf<'relative'> {
     readonly offset: Vector2
 }
 
+/** A distance from the last point toward the pointer, typed as a number. */
+export interface PointerDistance extends InputOf<'distance'> {
+    readonly distance: number
+}
+
 /** Text that isn't a coordinate, and the message to show for it. */
 export interface InvalidCoordinate extends InputOf<'invalid'> {
     readonly message: string
 }
 
-export type CoordinateInput = AbsolutePoint | RelativeOffset | InvalidCoordinate
+export type CoordinateInput =
+    AbsolutePoint | RelativeOffset | PointerDistance | InvalidCoordinate
 
 const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?`
+const DISTANCE = new RegExp(`^${NUMBER}$`)
 const CARTESIAN = new RegExp(`^(${NUMBER}),(${NUMBER})$`)
 const POLAR = new RegExp(`^(${NUMBER})<(${NUMBER})$`)
 const RELATIVE_MARK = '@'
 const DEGREES_PER_TURN = 360
 const DEGREES_PER_QUARTER = 90
-const FORMAT_MESSAGE = 'Enter a point as x,y, @dx,dy or @distance<angle.'
+const FORMAT_MESSAGE =
+    'Enter a point as x,y, @dx,dy or @distance<angle, or just a distance.'
 const RANGE_MESSAGE = 'The number is too large.'
 
 /** Turns −0 into 0, which the document would otherwise store as a different value. */
@@ -71,6 +80,19 @@ function polarOffset({ x: distance, y: degrees }: Vector2): Vector2 {
     return { x: unsignedZero(x), y: unsignedZero(y) }
 }
 
+/** The input for a number on its own, or undefined for any other text. */
+function readDistance(text: string): CoordinateInput | undefined {
+    if (!DISTANCE.test(text)) {
+        return undefined
+    }
+
+    const distance = unsignedZero(Number(text))
+
+    return Number.isFinite(distance)
+        ? { kind: 'distance', distance }
+        : { kind: 'invalid', message: RANGE_MESSAGE }
+}
+
 /** The input for the numbers after the optional `@`, or undefined if they don't form a coordinate. */
 function readCoordinate(
     body: string,
@@ -97,12 +119,13 @@ function readCoordinate(
     return { kind: 'relative', offset: polar ? polarOffset(pair) : pair }
 }
 
-/** Reads a typed point: `x,y`, or `@dx,dy` and `@distance<angle` from the last point. Angles are degrees. */
+/** Reads a typed point: `x,y`, `@dx,dy` and `@distance<angle` from the last point, or a distance toward the pointer. Angles are degrees. */
 export function parseCoordinate(text: string): CoordinateInput {
     const relative = text.startsWith(RELATIVE_MARK)
     const body = relative ? text.slice(RELATIVE_MARK.length) : text
 
     return (
+        readDistance(text) ??
         readCoordinate(body, relative) ?? {
             kind: 'invalid',
             message: FORMAT_MESSAGE,

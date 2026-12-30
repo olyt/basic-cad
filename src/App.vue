@@ -187,6 +187,11 @@ function toggleGridSnap(): void {
 function zoomExtents(): void {
     viewport.value?.zoomExtents()
 }
+
+/** The point a click in the viewport would give now, if the pointer is over it. */
+function aim(): Vector2 | undefined {
+    return viewport.value?.aim()
+}
 </script>
 
 <template>
@@ -219,6 +224,7 @@ function zoomExtents(): void {
     <CommandLine
         :session="session"
         :paused="report !== undefined"
+        :aim="aim"
         @change="session = $event"
         @save="save"
         @toggle-ortho="toggleOrtho"

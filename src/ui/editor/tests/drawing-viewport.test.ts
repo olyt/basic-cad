@@ -33,6 +33,7 @@ function lastView(): View {
 
 interface ExposedViewport {
     zoomExtents(): void
+    aim(): Vector2 | undefined
 }
 
 const emptyScene: Scene = {
@@ -626,6 +627,41 @@ describe('drawing viewport lifecycle', () => {
             point: target,
             tolerance: 5,
         })
+        app.unmount()
+    })
+
+    it('aims where a click would land, or nowhere while the pointer is outside', () => {
+        const browser = viewportBrowser()
+        const viewport = ref<ExposedViewport>()
+        const onPick = vi.fn()
+        const target = { x: 3, y: 4 }
+        const snap = vi.fn((): SnapPoint | undefined => undefined)
+        const constrain = ({ x }: Vector2) => ({ x, y: 7 })
+        const at = { button: 0, pointerId: 1, clientX: 125, clientY: 60 }
+        const app = mountViewport(browser, {
+            viewport,
+            onPick,
+            scene: shallowRef<Scene>({ ...emptyScene, snap, constrain }),
+        })
+        const clicked = () => {
+            browser.dispatch('pointerdown', at)
+
+            return (onPick.mock.lastCall![0] as { point: Vector2 }).point
+        }
+
+        browser.flushFrame()
+        expect(viewport.value!.aim()).toBeUndefined()
+
+        browser.dispatch('pointermove', at)
+        expect(viewport.value!.aim()).toEqual({ x: 5, y: 7 })
+        expect(viewport.value!.aim()).toEqual(clicked())
+
+        snap.mockReturnValue({ kind: 'endpoint', point: target })
+        expect(viewport.value!.aim()).toEqual(target)
+        expect(viewport.value!.aim()).toEqual(clicked())
+
+        browser.dispatch('pointerleave', {})
+        expect(viewport.value!.aim()).toBeUndefined()
         app.unmount()
     })
 

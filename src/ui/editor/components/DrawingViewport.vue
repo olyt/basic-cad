@@ -38,7 +38,12 @@ function zoomExtents(): void {
     engine?.zoomExtents()
 }
 
-defineExpose({ zoomExtents })
+/** The point a click at the pointer would give, or undefined while the pointer is elsewhere. */
+function aim(): Vector2 | undefined {
+    return engine?.aim()
+}
+
+defineExpose({ zoomExtents, aim })
 
 onBeforeUnmount(() => engine?.dispose())
 </script>

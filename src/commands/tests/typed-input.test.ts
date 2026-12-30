@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createEmptyDocument } from '../../document/model/document'
 import {
     createHistory,
@@ -15,7 +15,7 @@ import {
     type CommandSession,
 } from '../command-session'
 import { lineCommand } from '../line-command'
-import { submitTypedInput } from '../typed-input'
+import { submitTypedInput, type TypedInput } from '../typed-input'
 
 const { document, nextIdState } = createEmptyDocument(
     createIdState('typed', 0),
@@ -39,12 +39,20 @@ function idle(): CommandSession {
     )
 }
 
-/** Types each text at the command line and presses Enter after it. */
-function type(session: CommandSession, texts: readonly string[]) {
+/** Types each text at the command line and presses Enter after it, with the pointer aiming at a point, if any. */
+function typeAiming(
+    session: CommandSession,
+    { texts, aim }: { texts: readonly string[]; aim?: TypedInput['aim'] },
+) {
     return texts.reduce(
-        (current, text) => submitTypedInput(current, { text, registry }),
+        (current, text) => submitTypedInput(current, { text, registry, aim }),
         session,
     )
+}
+
+/** Types each text with the pointer outside the drawing. */
+function type(session: CommandSession, texts: readonly string[]) {
+    return typeAiming(session, { texts })
 }
 
 /** The drawing's lines as [start, end] pairs. */
@@ -171,10 +179,96 @@ describe('typed command input', () => {
         const typed = type(picked, ['l'])
 
         expect(typed.message).toBe(
-            'Enter a point as x,y, @dx,dy or @distance<angle.',
+            'Enter a point as x,y, @dx,dy or @distance<angle, or just a distance.',
         )
         expect(typed.active?.step).toBe(picked.active?.step)
         expect(type(typed, ['5,0']).message).toBeUndefined()
+    })
+
+    it('places a typed distance from the last point toward the pointer, or away from it when negative', () => {
+        const drawn = typeAiming(type(idle(), ['l', '10,20']), {
+            texts: ['50', '-10'],
+            aim: () => ({ x: 13, y: 24 }),
+        })
+
+        expect(linesOf(type(drawn, ['']).history)).toEqual([
+            [
+                [10, 20],
+                [40, 60],
+            ],
+            [
+                [40, 60],
+                [46, 68],
+            ],
+        ])
+    })
+
+    it.each([
+        { way: 'right', target: { x: 7.3, y: 0.3 }, end: [100.1, 0.3] },
+        { way: 'left', target: { x: -7.3, y: 0.3 }, end: [-99.9, 0.3] },
+        { way: 'up', target: { x: 0.1, y: 7.3 }, end: [0.1, 100.3] },
+        { way: 'down', target: { x: 0.1, y: -7.3 }, end: [0.1, -99.7] },
+    ])('goes exactly $way toward a point on the axis', ({ target, end }) => {
+        const drawn = typeAiming(type(idle(), ['l', '0.1,0.3']), {
+            texts: ['100', ''],
+            aim: () => target,
+        })
+
+        expect(linesOf(drawn.history)).toEqual([[[0.1, 0.3], end]])
+    })
+
+    it('refuses a distance with no point to measure from, even after another command', () => {
+        const ended = type(idle(), ['l', '0,0', '5,0', ''])
+        const refused = typeAiming(ended, {
+            texts: ['l', '50'],
+            aim: () => ({ x: 9, y: 9 }),
+        })
+
+        expect(ended.lastPoint).toEqual({ x: 5, y: 0 })
+        expect(refused.message).toBe(
+            'Pick a point first, then type a distance from it.',
+        )
+        expect(commandPrompt(refused)).toBe('Specify first point:')
+    })
+
+    it.each([
+        ['outside the drawing', undefined],
+        ['on the last point', { x: 3, y: 4 }],
+    ])('refuses a distance with the pointer %s', (_name, target) => {
+        const picked = type(idle(), ['l', '3,4'])
+        const refused = typeAiming(picked, {
+            texts: ['50'],
+            aim: () => target,
+        })
+
+        expect(refused.message).toBe(
+            'Move the pointer over the drawing, away from the last point, to set the direction.',
+        )
+        expect(refused.active?.step).toBe(picked.active?.step)
+    })
+
+    it('holds a distance to the rules of the command', () => {
+        const picked = type(idle(), ['l', '0,0'])
+        const aim = () => ({ x: 1, y: 0 })
+
+        expect(typeAiming(picked, { texts: ['0'], aim }).message).toBe(
+            'The next point must differ from the last one.',
+        )
+        expect(typeAiming(picked, { texts: ['1e308'], aim }).message).toBe(
+            'Points must be within ±1e+15 drawing units.',
+        )
+    })
+
+    it('looks at the pointer only for a distance', () => {
+        const aim = vi.fn(() => ({ x: 1, y: 0 }))
+        const picked = typeAiming(idle(), {
+            texts: ['l', '0,0', '@5,0', '@5<90', 'x'],
+            aim,
+        })
+
+        expect(aim).not.toHaveBeenCalled()
+        typeAiming(picked, { texts: ['50'], aim })
+        expect(aim).toHaveBeenCalledTimes(1)
     })
 
     it('ends the running command on an empty prompt, keeping its segments', () => {

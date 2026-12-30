@@ -115,6 +115,18 @@ describe('command line keys', () => {
         expect(picked.session.lastPoint).toEqual({ x: 0, y: 0 })
     })
 
+    it('submits a distance toward the point the pointer aims at', () => {
+        const state = {
+            ...withText(drawing([point(0, 0)]), '50'),
+            aim: () => ({ x: 0, y: 3 }),
+        }
+
+        expect(pressCommandKey(state, keyPress('Enter'))).toMatchObject({
+            session: { lastPoint: { x: 0, y: 50 } },
+            text: '',
+        })
+    })
+
     it('repeats the last command on Enter, unless a button has focus with no command running', () => {
         const committed = withText(committedLine())
 

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { type Vector2 } from '../../geometry/math/vector'
 import { parseCoordinate } from '../coordinate-input'
 
-const FORMAT_MESSAGE = 'Enter a point as x,y, @dx,dy or @distance<angle.'
+const FORMAT_MESSAGE =
+    'Enter a point as x,y, @dx,dy or @distance<angle, or just a distance.'
 
 /** The point parsed from absolute text, failing the test for anything else. */
 function pointOf(text: string): Vector2 {
@@ -49,6 +50,16 @@ describe('coordinate input', () => {
         ['@0,0', { x: 0, y: 0 }],
     ])('reads %s as an offset from the last point', (text, offset) => {
         expect(parseCoordinate(text)).toEqual({ kind: 'relative', offset })
+    })
+
+    it.each([
+        ['10', 10],
+        ['+2.5', 2.5],
+        ['-.5', -0.5],
+        ['1e3', 1000],
+        ['-0', 0],
+    ])('reads %s as a distance', (text, distance) => {
+        expect(parseCoordinate(text)).toEqual({ kind: 'distance', distance })
     })
 
     it('reads typed −0 as 0', () => {
@@ -119,7 +130,9 @@ describe('coordinate input', () => {
 
     it.each([
         '',
-        '10',
+        '+',
+        '1e',
+        '10 20',
         '10,',
         ',10',
         '10,20,30',
@@ -153,15 +166,20 @@ describe('coordinate input', () => {
         })
     })
 
-    it.each(['1e400,0', '0,-1e999', '@1,1e999', '@1e309<0', '@1<1e999'])(
-        'rejects %s as a number beyond the range',
-        (text) => {
-            expect(parseCoordinate(text)).toEqual({
-                kind: 'invalid',
-                message: 'The number is too large.',
-            })
-        },
-    )
+    it.each([
+        '1e400',
+        '-1e400',
+        '1e400,0',
+        '0,-1e999',
+        '@1,1e999',
+        '@1e309<0',
+        '@1<1e999',
+    ])('rejects %s as a number beyond the range', (text) => {
+        expect(parseCoordinate(text)).toEqual({
+            kind: 'invalid',
+            message: 'The number is too large.',
+        })
+    })
 
     it('reads a very large finite angle as a unit turn', () => {
         const { x, y } = offsetOf('@1<1e20')

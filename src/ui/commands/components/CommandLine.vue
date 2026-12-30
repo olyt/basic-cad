@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { ref, useTemplateRef, watch } from 'vue'
 import { commandPrompt, type CommandSession } from '@/commands/command-session'
+import { type Vector2 } from '@/geometry/math/vector'
 import { useCommandKeys } from '../command-keys'
 
-const props = defineProps<{ session: CommandSession; paused?: boolean }>()
+const props = defineProps<{
+    session: CommandSession
+    paused?: boolean
+    aim?: () => Vector2 | undefined
+}>()
 const emit = defineEmits<{
     change: [session: CommandSession]
     save: []
@@ -28,6 +33,7 @@ useCommandKeys({
     paused: () => props.paused,
     text,
     input,
+    aim: () => props.aim?.(),
     onChange: (session) => emit('change', session),
     onSave: () => emit('save'),
     onToggleOrtho: () => emit('toggleOrtho'),
