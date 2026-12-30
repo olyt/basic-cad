@@ -31,6 +31,12 @@ interface CommandResult {
     readonly outcome: CommandOutcome
 }
 
+/** An input a step accepted, and what it answered. */
+interface AcceptedInput {
+    readonly input: CommandInput
+    readonly outcome: CommandOutcome
+}
+
 /** The drawing's history, the ID allocation state, whether the drawing can only be viewed, the selected entities, the last accepted point and started command, the one running command if any, and the latest message for the user. */
 export interface CommandSession {
     readonly history: DocumentHistory
@@ -148,17 +154,22 @@ export function startCommand(
     return applyOutcome(started, { command, outcome })
 }
 
-/** Remembers an accepted point and clears the last message. */
+/** Remembers the accepted point, or the one an option such as Undo goes back to, and clears the last message. */
 function acceptInput(
     session: CommandSession,
-    input: CommandInput,
+    { input, outcome }: AcceptedInput,
 ): CommandSession {
-    const lastPoint = input.kind === 'point' ? input.point : session.lastPoint
+    const base = outcome.kind === 'next' ? outcome.step.base : undefined
+    const point = input.kind === 'point' ? input.point : base
 
-    return { ...session, lastPoint, message: undefined }
+    return {
+        ...session,
+        lastPoint: point ?? session.lastPoint,
+        message: undefined,
+    }
 }
 
-/** Passes a point or Enter to the running command's step. */
+/** Passes a point, an option or Enter to the running command's step. */
 export function sendInput(
     session: CommandSession,
     input: CommandInput,
@@ -171,7 +182,9 @@ export function sendInput(
 
     const outcome = active.step.accept(input)
     const refused = outcome.kind === 'rejected'
-    const accepted = refused ? session : acceptInput(session, input)
+    const accepted = refused
+        ? session
+        : acceptInput(session, { input, outcome })
 
     return applyOutcome(accepted, { command: active.command, outcome })
 }
@@ -226,7 +239,14 @@ export function redoSession(session: CommandSession): CommandSession {
     }
 }
 
-/** The running step's prompt, or the idle prompt. */
-export function commandPrompt(session: CommandSession): string {
-    return session.active?.step.prompt ?? IDLE_PROMPT
+/** The running step's prompt with its options, as in "Specify next point or [Close/Undo]:", or the idle prompt. */
+export function commandPrompt({ active }: CommandSession): string {
+    if (active === undefined) {
+        return IDLE_PROMPT
+    }
+
+    const { prompt, options = [] } = active.step
+    const names = options.map(({ name }) => name).join('/')
+
+    return names === '' ? prompt : prompt.replace(/:$/, ` or [${names}]:`)
 }

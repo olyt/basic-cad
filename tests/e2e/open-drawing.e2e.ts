@@ -172,7 +172,7 @@ test('opens an unsupported file read-only until a new drawing', async ({
     const dialog = page.getByRole('dialog')
     const banner = page.getByText('Read-only preview.')
     const message = page.getByRole('region', { name: 'Command line' })
-    const line = page.getByRole('button', { name: 'Line' })
+    const line = page.getByRole('button', { name: 'Line', exact: true })
 
     await page.goto('/')
     await openFile(page, UNSUPPORTED)
@@ -236,7 +236,9 @@ test('imports what a preview shows as a new drawing that keeps its report', asyn
     await expect(notice).toContainText(
         'Untitled drawing imported from unsupported-content.dxf.',
     )
-    await expect(page.getByRole('button', { name: 'Line' })).toBeEnabled()
+    await expect(
+        page.getByRole('button', { name: 'Line', exact: true }),
+    ).toBeEnabled()
 
     const imported = await currentDrawing(page)
 

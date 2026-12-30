@@ -7,7 +7,7 @@ import { type DrawingDocument, type Entity } from '../document/model/schema'
 import { type Curve } from '../geometry/curves/curve'
 import { type Vector2 } from '../geometry/math/vector'
 
-export type CommandInputKind = 'point' | 'enter'
+export type CommandInputKind = 'point' | 'enter' | 'option'
 
 export type CommandOutcomeKind = 'next' | 'done' | 'rejected'
 
@@ -19,7 +19,18 @@ export interface PointInput extends InputOf<'point'> {
     readonly point: Vector2
 }
 
-export type CommandInput = PointInput | InputOf<'enter'>
+/** A choice a step offers besides a point, typed by its key or its name in any letter case. */
+export interface CommandOption {
+    readonly name: string
+    readonly key: string
+}
+
+/** One of the options the step offers. */
+export interface OptionInput extends InputOf<'option'> {
+    readonly option: CommandOption
+}
+
+export type CommandInput = PointInput | OptionInput | InputOf<'enter'>
 
 /** An entity a command creates; the session gives it an ID when it commits. */
 export type NewEntity = Omit<Entity, 'id'>
@@ -58,6 +69,8 @@ export type CommandOutcome = NextStep | CommandDone | InputRejected
 /** One state of a running command. */
 export interface CommandStep {
     readonly prompt: string
+    /** What can be typed besides a point; the command line lists the names after the prompt. */
+    readonly options?: readonly CommandOption[]
     /** The point the next one is drawn from, once there is one; ortho mode locks the pointer to its axes. */
     readonly base?: Vector2
     /** What Escape commits. Without it, Escape discards the command's work. */

@@ -3,8 +3,10 @@ import { type Command } from '@/commands/command'
 import { createCommandRegistry } from '@/commands/command-registry'
 import { eraseCommand } from '@/commands/erase-command'
 import { lineCommand } from '@/commands/line-command'
+import { plineCommand } from '@/commands/pline-command'
 import EraseIcon from '@/ui/icons/EraseIcon.vue'
 import LineIcon from '@/ui/icons/LineIcon.vue'
+import PlineIcon from '@/ui/icons/PlineIcon.vue'
 
 /** A command and its toolbar icon. */
 export interface Tool {
@@ -15,6 +17,7 @@ export interface Tool {
 /** The toolbar's tools in order. */
 export const TOOLS: readonly Tool[] = [
     { command: lineCommand, icon: LineIcon },
+    { command: plineCommand, icon: PlineIcon },
     { command: eraseCommand, icon: EraseIcon },
 ]
 

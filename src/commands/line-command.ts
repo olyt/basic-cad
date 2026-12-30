@@ -9,10 +9,11 @@ import {
     type NewEntity,
 } from './command'
 
-const FIRST_PROMPT = 'Specify first point:'
-const NEXT_PROMPT = 'Specify next point:'
-const LIMITS_MESSAGE = `Points must be within ±${MAX_COORDINATE.toExponential()} drawing units.`
-const SAME_POINT_MESSAGE = 'The next point must differ from the last one.'
+export const FIRST_PROMPT = 'Specify first point:'
+export const NEXT_PROMPT = 'Specify next point:'
+export const LIMITS_MESSAGE = `Points must be within ±${MAX_COORDINATE.toExponential()} drawing units.`
+export const SAME_POINT_MESSAGE =
+    'The next point must differ from the last one.'
 
 /** The line properties, the accepted segments and the last point picked. */
 interface LineDrawing {
@@ -22,17 +23,17 @@ interface LineDrawing {
 }
 
 /** Whether both coordinates are inside the drawing limits. */
-function withinLimits({ x, y }: Vector2): boolean {
+export function withinLimits({ x, y }: Vector2): boolean {
     return Math.abs(x) <= MAX_COORDINATE && Math.abs(y) <= MAX_COORDINATE
 }
 
 /** Whether two points are exactly the same. */
-function samePoint(a: Vector2, b: Vector2): boolean {
+export function samePoint(a: Vector2, b: Vector2): boolean {
     return a.x === b.x && a.y === b.y
 }
 
 /** Refuses to start or accept a point with a message. */
-function rejected(message: string): CommandOutcome {
+export function rejected(message: string): CommandOutcome {
     return { kind: 'rejected', message }
 }
 
@@ -44,7 +45,7 @@ function acceptedSegments(
 }
 
 /** The segment from the last point to the pointer. */
-function rubberBand(
+export function rubberBand(
     last: Vector2 | undefined,
     pointer: Vector2,
 ): readonly Line[] {
@@ -97,9 +98,9 @@ function pointStep(drawing: LineDrawing): CommandStep {
         base: last,
         kept,
         accept: (input) =>
-            input.kind === 'enter'
-                ? { kind: 'done', changes: kept }
-                : addPoint(drawing, input.point),
+            input.kind === 'point'
+                ? addPoint(drawing, input.point)
+                : { kind: 'done', changes: kept },
         preview: (pointer) => rubberBand(last, pointer),
     }
 }

@@ -103,6 +103,7 @@ describe('command toolbar', () => {
             'Redo',
             'span',
             'Line',
+            'Pline',
             'Erase',
             'span',
             'Zoom extents',
@@ -136,6 +137,11 @@ describe('command toolbar', () => {
             title: 'Line (L)',
             'aria-pressed': false,
         })
+        expect(button('Pline').props).toMatchObject({
+            type: 'button',
+            title: 'Pline (PL)',
+            'aria-pressed': false,
+        })
         expect(button('Erase').props).toMatchObject({
             type: 'button',
             title: 'Erase (E)',
@@ -148,6 +154,12 @@ describe('command toolbar', () => {
         expect(tagsUnder(button('Undo'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Redo'))).toEqual(['svg', 'path', 'path'])
         expect(tagsUnder(button('Line'))).toEqual([
+            'svg',
+            'path',
+            'circle',
+            'circle',
+        ])
+        expect(tagsUnder(button('Pline'))).toEqual([
             'svg',
             'path',
             'circle',
@@ -224,6 +236,7 @@ describe('command toolbar', () => {
             'Save',
             'Save As',
             'Line',
+            'Pline',
             'Erase',
             'Zoom extents',
         ]
@@ -234,7 +247,13 @@ describe('command toolbar', () => {
 
         history.value = { canUndo: false, canRedo: false, readOnly: true }
         await nextTick()
-        expect(disabled()).toEqual(['Save', 'Save As', 'Line', 'Erase'])
+        expect(disabled()).toEqual([
+            'Save',
+            'Save As',
+            'Line',
+            'Pline',
+            'Erase',
+        ])
         app.unmount()
     })
 

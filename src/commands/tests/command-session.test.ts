@@ -14,6 +14,7 @@ import {
     type Command,
     type CommandContext,
     type CommandInput,
+    type CommandOption,
     type CommandStep,
     type DocumentChanges,
     type NewEntity,
@@ -57,7 +58,7 @@ function pickPoint(
         prompt: last === undefined ? 'First point:' : 'Next point:',
         kept: created,
         accept(input) {
-            if (input.kind === 'enter') {
+            if (input.kind !== 'point') {
                 return { kind: 'done', changes: created }
             }
 
@@ -272,6 +273,33 @@ describe('command session', () => {
         expect(undoSession(done).lastPoint).toEqual({ x: 3, y: 4 })
         expect(switched.lastCommand).toBe(marker)
         expect(switched.lastPoint).toEqual({ x: 3, y: 4 })
+    })
+
+    it('lists the options after the prompt, and goes back to the last point an option leaves', () => {
+        const back: CommandOption = { name: 'Back', key: 'B' }
+        const stop: CommandOption = { name: 'Stop', key: 'S' }
+        const at = (base?: Vector2): CommandStep => ({
+            prompt: 'Point:',
+            base,
+            options: base === undefined ? [] : [back, stop],
+            accept: (input) => ({
+                kind: 'next',
+                step: at(input.kind === 'point' ? input.point : { x: 1, y: 2 }),
+            }),
+        })
+        const command: Command = {
+            name: 'Path',
+            alias: 'PA',
+            start: () => ({ kind: 'next', step: at() }),
+        }
+        const started = startCommand(session(), command)
+        const picked = send(started, [point(7, 8)])
+        const returned = send(picked, [{ kind: 'option', option: back }])
+
+        expect(commandPrompt(started)).toBe('Point:')
+        expect(commandPrompt(picked)).toBe('Point or [Back/Stop]:')
+        expect(picked.lastPoint).toEqual({ x: 7, y: 8 })
+        expect(returned.lastPoint).toEqual({ x: 1, y: 2 })
     })
 
     it('gives new entities the next IDs and never reuses them', () => {

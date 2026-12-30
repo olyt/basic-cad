@@ -5,6 +5,7 @@ import {
     subtract,
     type Vector2,
 } from '../geometry/math/vector'
+import { type CommandOption } from './command'
 import { type CommandRegistry } from './command-registry'
 import { sendInput, startCommand, type CommandSession } from './command-session'
 import { parseCoordinate } from './coordinate-input'
@@ -46,6 +47,18 @@ function startTyped(
     return { ...session, message: `Unknown command "${text}".` }
 }
 
+/** The option the running step offers under this key or name, in any letter case. */
+function typedOption(
+    { active }: CommandSession,
+    text: string,
+): CommandOption | undefined {
+    const typed = text.toUpperCase()
+
+    return active?.step.options?.find(({ key, name }) =>
+        [key, name].some((label) => label.toUpperCase() === typed),
+    )
+}
+
 /** The unit direction from one point to another, or undefined if there is none. */
 function directionTo(
     from: Vector2,
@@ -83,13 +96,19 @@ function sendDistance(
     return sendInput(session, { kind: 'point', point })
 }
 
-/** Gives the running command Enter for empty text, or the typed point; `@` input is measured from the last point, and a distance goes toward the pointer. */
+/** Gives the running command Enter for empty text, or the typed option or point; `@` input is measured from the last point, and a distance goes toward the pointer. */
 function answerTyped(
     session: CommandSession,
     { text, aim }: TypedInput,
 ): CommandSession {
     if (text === '') {
         return sendInput(session, { kind: 'enter' })
+    }
+
+    const option = typedOption(session, text)
+
+    if (option !== undefined) {
+        return sendInput(session, { kind: 'option', option })
     }
 
     const coordinate = parseCoordinate(text)
