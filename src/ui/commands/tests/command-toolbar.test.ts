@@ -104,6 +104,7 @@ describe('command toolbar', () => {
             'span',
             'Line',
             'Pline',
+            'Rectangle',
             'Erase',
             'span',
             'Zoom extents',
@@ -142,6 +143,11 @@ describe('command toolbar', () => {
             title: 'Pline (PL)',
             'aria-pressed': false,
         })
+        expect(button('Rectangle').props).toMatchObject({
+            type: 'button',
+            title: 'Rectangle (REC)',
+            'aria-pressed': false,
+        })
         expect(button('Erase').props).toMatchObject({
             type: 'button',
             title: 'Erase (E)',
@@ -160,6 +166,12 @@ describe('command toolbar', () => {
             'circle',
         ])
         expect(tagsUnder(button('Pline'))).toEqual([
+            'svg',
+            'path',
+            'circle',
+            'circle',
+        ])
+        expect(tagsUnder(button('Rectangle'))).toEqual([
             'svg',
             'path',
             'circle',
@@ -237,6 +249,7 @@ describe('command toolbar', () => {
             'Save As',
             'Line',
             'Pline',
+            'Rectangle',
             'Erase',
             'Zoom extents',
         ]
@@ -252,6 +265,7 @@ describe('command toolbar', () => {
             'Save As',
             'Line',
             'Pline',
+            'Rectangle',
             'Erase',
         ])
         app.unmount()

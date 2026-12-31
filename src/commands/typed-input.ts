@@ -12,7 +12,8 @@ import { parseCoordinate } from './coordinate-input'
 
 // Relative input before any point is accepted starts from the origin, as in AutoCAD.
 const ORIGIN: Vector2 = { x: 0, y: 0 }
-const NO_BASE_MESSAGE = 'Pick a point first, then type a distance from it.'
+const NO_BASE_MESSAGE =
+    "A distance can't be used here. Type a point as x,y or @dx,dy."
 const NO_DIRECTION_MESSAGE =
     'Move the pointer over the drawing, away from the last point, to set the direction.'
 

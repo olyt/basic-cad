@@ -13,15 +13,15 @@ import {
 } from './command'
 import {
     FIRST_PROMPT,
+    layerRefusal,
     LIMITS_MESSAGE,
-    lineCommand,
     NEXT_PROMPT,
     rejected,
     rubberBand,
     SAME_POINT_MESSAGE,
     samePoint,
     withinLimits,
-} from './line-command'
+} from './drawing-rules'
 
 const CLOSE: CommandOption = { name: 'Close', key: 'C' }
 const UNDO: CommandOption = { name: 'Undo', key: 'U' }
@@ -143,13 +143,12 @@ function pointStep(drawing: PolylineDrawing): CommandStep {
 export const plineCommand: Command = {
     name: 'Pline',
     alias: 'PL',
-    start(context) {
-        const { defaults, modelTolerance } = context.document
-        // LINE refuses a locked or hidden current layer, and so does PLINE.
-        const line = lineCommand.start(context)
+    start({ document }) {
+        const { defaults, modelTolerance } = document
+        const refusal = layerRefusal(document)
 
-        if (line.kind === 'rejected') {
-            return line
+        if (refusal !== undefined) {
+            return refusal
         }
 
         return {

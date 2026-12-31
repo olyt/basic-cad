@@ -226,7 +226,7 @@ describe('typed command input', () => {
 
         expect(ended.lastPoint).toEqual({ x: 5, y: 0 })
         expect(refused.message).toBe(
-            'Pick a point first, then type a distance from it.',
+            "A distance can't be used here. Type a point as x,y or @dx,dy.",
         )
         expect(commandPrompt(refused)).toBe('Specify first point:')
     })
