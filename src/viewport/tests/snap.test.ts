@@ -185,6 +185,27 @@ describe('snap engine', () => {
         expect(snap(pointsAt(sameSpot, near))).toBe(near)
     })
 
+    it('chooses the nearest point of the preferred type at the spot, within reach of the pick', () => {
+        const pick = { point: { x: 0, y: 0 }, tolerance: 10 }
+        const crossing = { x: 9.5, y: 0 }
+        const outside = { x: 10.1, y: 0 }
+        const atLimit = { x: 10, y: 0 }
+        const closer = { x: 9.8, y: 0 }
+        const snap = (...ends: Vector2[]) =>
+            findSnap(
+                {
+                    document,
+                    extra: [],
+                    types: [pointsAt(...ends), pointsAt(crossing)],
+                },
+                pick,
+            )?.point
+
+        expect(snap(outside)).toBe(crossing)
+        expect(snap(outside, atLimit)).toBe(atLimit)
+        expect(snap(atLimit, closer)).toBe(closer)
+    })
+
     it('gives the kind of the point it snaps to, and snaps to nothing with no snap types on', () => {
         const pick = { point: { x: 10.3, y: 0.4 }, tolerance: 1 }
 
@@ -304,6 +325,21 @@ describe('intersection snap', () => {
             { point: { x, y }, tolerance },
         )
     }
+
+    it('keeps the endpoint beside a crossing when another endpoint is closer to the pointer elsewhere', () => {
+        const horizontal = line([-100, 0], [5.5, 0])
+        const vertical = line([5, -30], [5, 120])
+        const other = line([-5.3, 1], [-5.3, 100])
+        const types = [endpointSnap, intersectionSnap]
+        const pick = { point: { x: 0, y: 0 }, tolerance: 10 }
+        const snap = (...extra: Curve[]) =>
+            findSnap({ document: empty, extra, types }, pick)
+
+        const expected = { kind: 'endpoint', point: horizontal.end }
+
+        expect(snap(horizontal, vertical)).toEqual(expected)
+        expect(snap(horizontal, vertical, other)).toEqual(expected)
+    })
 
     it('snaps to where the running command’s segments cross the drawing, on shown layers only', () => {
         const extra = [line([2, -4], [2, 4])]

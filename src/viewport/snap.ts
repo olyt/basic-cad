@@ -73,22 +73,32 @@ function nearestToPick(
     })
 }
 
-/** The point-triggered snap point nearest the pick point within the tolerance, if any. Where types find points on the same spot, the earlier type's wins. */
+/** Find the nearest spot before applying type priority to every point there. */
 function nearestPoint(search: SnapSearch): SnapPoint | undefined {
     const { types, pick } = search
-    const candidates = types.flatMap(
-        (type) =>
-            nearestToPick(snapPoints({ ...search, types: [type] }), pick) ?? [],
-    )
-    const nearest = nearestToPick(candidates, pick)
+    const byType = types.map((type) => snapPoints({ ...search, types: [type] }))
+    const nearest = nearestToPick(byType.flat(), pick)
 
-    return (
-        nearest &&
-        candidates.find(
-            ({ point }) =>
-                distance(point, nearest.point) <= pick.tolerance * SAME_SPOT,
-        )
-    )
+    if (nearest === undefined) {
+        return undefined
+    }
+
+    const onSpot = ({ point }: SnapPoint) =>
+        distance(point, nearest.point) <= pick.tolerance * SAME_SPOT
+
+    for (const points of byType) {
+        if (points.includes(nearest)) {
+            break
+        }
+
+        const winner = nearestToPick(points.filter(onSpot), pick)
+
+        if (winner) {
+            return winner
+        }
+    }
+
+    return nearest
 }
 
 /** The curve-triggered snap point on the piece nearest the pick point within the tolerance, if any. Each piece of a polyline counts on its own. */

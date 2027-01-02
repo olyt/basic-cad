@@ -37,6 +37,7 @@ const POLAR = new RegExp(`^(${NUMBER})<(${NUMBER})$`)
 const RELATIVE_MARK = '@'
 const DEGREES_PER_TURN = 360
 const DEGREES_PER_QUARTER = 90
+const QUARTERS_PER_TURN = 4
 const FORMAT_MESSAGE =
     'Enter a point as x,y, @dx,dy or @distance<angle, or just a distance.'
 const RANGE_MESSAGE = 'The number is too large.'
@@ -62,14 +63,14 @@ function quarterTurns(value: Vector2, count: number): Vector2 {
 
 /** The unit direction at an angle in degrees, counterclockwise from +X; exact at every quarter turn. */
 function direction(degrees: number): Vector2 {
-    const turn =
-        ((degrees % DEGREES_PER_TURN) + DEGREES_PER_TURN) % DEGREES_PER_TURN
-    const quarters = Math.floor(turn / DEGREES_PER_QUARTER)
+    // Keep the signed offset from the nearest axis. Adding 360 can erase it.
+    const turn = degrees % DEGREES_PER_TURN
+    const quarters = Math.round(turn / DEGREES_PER_QUARTER)
     const radians = ((turn - quarters * DEGREES_PER_QUARTER) * Math.PI) / 180
 
     return quarterTurns(
         { x: Math.cos(radians), y: Math.sin(radians) },
-        quarters,
+        (quarters + QUARTERS_PER_TURN) % QUARTERS_PER_TURN,
     )
 }
 

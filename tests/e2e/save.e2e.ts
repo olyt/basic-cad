@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { currentDrawing } from './helpers/drawing'
 import { openFile } from './helpers/open-file'
 import { typeLine } from './helpers/typing'
 import { answerWarning } from './helpers/unload-warning'
@@ -14,20 +15,27 @@ declare global {
     }
 }
 
-/** Give each picker call a new destination and optionally hold close() in flight. */
-async function start(page: Page, closed?: Promise<void>) {
+interface SaveOptions {
+    readonly fileName?: string
+    readonly close?: (write: number) => Promise<void> | undefined
+}
+
+/** Choose a new destination each time unless the test simulates an overwrite. */
+async function start(page: Page, { fileName, close }: SaveOptions = {}) {
     const writes: FileCopy[] = []
 
     await page.exposeFunction('closeDxf', (file: FileCopy) => {
         writes.push(file)
 
-        return closed
+        return close?.(writes.length)
     })
-    await page.addInitScript(() => {
+    await page.addInitScript((destination) => {
         let count = 0
 
         const pick = async () => {
-            const name = `plan-${++count}.dxf`
+            const name = destination ?? `plan-${++count}.dxf`
+            const isSameEntry = async (other: FileSystemFileHandle) =>
+                other.name === name
             const createWritable = async () => {
                 let text = ''
                 const write = async (data: BlobPart) => {
@@ -37,11 +45,11 @@ async function start(page: Page, closed?: Promise<void>) {
                 return { write, close: () => window.closeDxf({ name, text }) }
             }
 
-            return { name, createWritable }
+            return { name, createWritable, isSameEntry }
         }
 
         Object.defineProperty(window, 'showSaveFilePicker', { value: pick })
-    })
+    }, fileName)
     await page.goto('/')
 
     return {
@@ -90,7 +98,7 @@ test('closing a file saves only the revision captured before a later edit', asyn
 }) => {
     let finish!: () => void
     const closed = new Promise<void>((resolve) => (finish = resolve))
-    const { writes, save, saveAs } = await start(page, closed)
+    const { writes, save, saveAs } = await start(page, { close: () => closed })
 
     await typeLine(page)
     await save.click()
@@ -113,7 +121,7 @@ test('reloading warns during a write, even with no unsaved changes', async ({
 }) => {
     let finish!: () => void
     const closed = new Promise<void>((resolve) => (finish = resolve))
-    const { writes, save } = await start(page, closed)
+    const { writes, save } = await start(page, { close: () => closed })
 
     await save.click()
     await expect.poll(() => writes.length).toBe(1)
@@ -137,12 +145,12 @@ test('reloading warns during a write, even with no unsaved changes', async ({
     expect(dialogs).toEqual([])
 })
 
-test('a late save moves focus to Cancel if Open would now discard changes', async ({
+test('Open waits for a write and keeps Cancel focused if Undo left unsaved changes', async ({
     page,
 }) => {
     let finish!: () => void
     const closed = new Promise<void>((resolve) => (finish = resolve))
-    const { writes, save } = await start(page, closed)
+    const { writes, save } = await start(page, { close: () => closed })
     const dialog = page.getByRole('dialog')
 
     await typeLine(page)
@@ -151,14 +159,60 @@ test('a late save moves focus to Cancel if Open would now discard changes', asyn
     await page.keyboard.press('ControlOrMeta+Z')
     await expect(page).toHaveTitle('basic-cad')
     await openFile(page, 'fixtures/dxf/r2000/ezdxf/primitives-mm.dxf')
-    await expect(dialog.getByRole('button', { name: 'Open' })).toBeFocused()
+    await expect(dialog.getByRole('button', { name: 'Open' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
 
     finish()
     await expect(dialog).toContainText('unsaved changes')
+    await expect(
+        dialog.getByRole('button', { name: 'Discard and open' }),
+    ).toBeEnabled()
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(dialog).toBeHidden()
     await expect(page).toHaveTitle('* basic-cad')
+})
+
+test('a failed overwrite keeps the drawing available for retry while Open is pending', async ({
+    page,
+}) => {
+    let fail!: (error: Error) => void
+    const overwrite = new Promise<void>((_, reject) => (fail = reject))
+    const { writes, save, saveAs } = await start(page, {
+        fileName: 'floor.dxf',
+        close: (write) => (write === 2 ? overwrite : undefined),
+    })
+    const newDrawing = page.getByRole('button', { name: 'New' })
+    const dialog = page.getByRole('dialog')
+
+    await typeLine(page)
+    await save.click()
+    await expect(page.getByText('Saved: floor.dxf')).toBeVisible()
+
+    const original = await currentDrawing(page)
+
+    await saveAs.click()
+    await expect.poll(() => writes.length).toBe(2)
+    await expect(newDrawing).toBeDisabled()
+    await openFile(page, 'fixtures/dxf/r2000/ezdxf/primitives-mm.dxf')
+    await expect(dialog.getByRole('button', { name: 'Open' })).toBeDisabled()
+
+    fail(new Error('Disk full'))
+    await expect(dialog).toContainText("Can't save floor.dxf")
+    await expect(dialog).toContainText('it may now be empty')
+    await expect(dialog).toContainText('Disk full')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toContainText('Open primitives-mm.dxf')
+    await expect(dialog).toContainText('unsaved changes')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeHidden()
+    expect(await currentDrawing(page)).toEqual(original)
+    await expect(page).toHaveTitle('* basic-cad')
+    await expect(newDrawing).toBeEnabled()
+    await save.click()
+    await expect(page.getByText('Saved: floor.dxf')).toBeVisible()
+    expect(writes[2]).toEqual(writes[0])
 })
 
 test('a read-only preview blocks both buttons and consumes Ctrl+S', async ({

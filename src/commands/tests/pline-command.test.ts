@@ -112,6 +112,15 @@ describe('PLINE command', () => {
         },
     )
 
+    it('closes an already completed loop without collapsing the last segment to a line of zero length', () => {
+        const closed = typePline([...corner, '0,0', '0,0.0005', 'C'])
+
+        expect(polylinesOf(closed)).toEqual([
+            { closed: true, segments: [...cornerSegments, [10, 5, 0, 0]] },
+        ])
+        expect(closed.history.undoStack).toHaveLength(1)
+    })
+
     it('takes back one point at a time, down to the first', () => {
         const back = typePline([...corner, 'U'])
 
@@ -138,6 +147,26 @@ describe('PLINE command', () => {
 
         expect(polylinesOf(drawn)[0]?.segments[1]).toEqual([10, 0, 10, 7])
         expect(next.active?.step.base).toEqual({ x: 11, y: 1 })
+    })
+
+    it('restores the relative origin when Undo removes the first vertex', () => {
+        const fresh = typePline(['10,15', 'U', '@1,2'])
+        const previous = typePline([
+            '0,0',
+            '4,5',
+            '',
+            'PL',
+            '10,15',
+            '12,18',
+            'U',
+            'U',
+            '',
+            'L',
+            '@1,2',
+        ])
+
+        expect(fresh.active?.step.base).toEqual({ x: 1, y: 2 })
+        expect(previous.active?.step.base).toEqual({ x: 5, y: 7 })
     })
 
     it('offers Undo from the first point and Close from the second segment', () => {

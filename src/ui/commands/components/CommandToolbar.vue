@@ -37,6 +37,7 @@ const emit = defineEmits<{
             class="tool"
             aria-label="New"
             title="New drawing"
+            :disabled="saving"
             @click="emit('newDrawing')"
         >
             <NewIcon />

@@ -27,6 +27,7 @@ import { exposeTestHook } from './ui/editor/test-hook'
 import FilePicker from './ui/files/components/FilePicker.vue'
 import ImportReportDialog from './ui/files/components/ImportReportDialog.vue'
 import NoticeBar from './ui/files/components/NoticeBar.vue'
+import { type ImportReport } from './ui/files/import-report'
 import {
     readDrawing,
     type DrawingDetails,
@@ -54,16 +55,11 @@ const report = computed(() => {
     return pendingDialog.value?.report
 })
 const notice = shallowRef<DrawingNotice>()
+// A failed write takes priority without losing a pending Open report.
+const saveError = shallowRef<ImportReport>()
 const { save, saveAs, resetSave, saving, unsaved, fileStatus, diskSave } =
-    useDrawingSave(session, (report) => {
-        // A late save error must not replace a newer Open confirmation.
-        if (pendingDialog.value || pendingRead) {
-            session.value = { ...session.value, message: report.title }
-
-            return
-        }
-
-        showReport({ report })
+    useDrawingSave(session, (error) => {
+        saveError.value = error
     })
 const scene = computed(() =>
     sessionScene(session.value, {
@@ -86,6 +82,11 @@ function replaceDrawing(
     next: CommandSession,
     details: DrawingDetails = {},
 ): void {
+    // The current drawing can still be the only copy until the stream closes.
+    if (saving.value) {
+        return
+    }
+
     pendingRead = undefined
     session.value = next
     notice.value = details.notice
@@ -223,7 +224,7 @@ function aim(): Vector2 | undefined {
     />
     <CommandLine
         :session="session"
-        :paused="report !== undefined"
+        :paused="report !== undefined || saveError !== undefined"
         :aim="aim"
         @change="session = $event"
         @save="save"
@@ -240,9 +241,15 @@ function aim(): Vector2 | undefined {
     />
     <FilePicker ref="picker" @pick="readFile" />
     <ImportReportDialog
-        v-if="report"
+        v-if="saveError"
+        :report="saveError"
+        @cancel="saveError = undefined"
+    />
+    <ImportReportDialog
+        v-else-if="report"
         :report="report"
         :unsaved="unsaved"
+        :saving="saving"
         @open="confirmReplacement"
         @cancel="closeReport"
     />

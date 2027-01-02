@@ -19,10 +19,7 @@ const input = useTemplateRef<HTMLInputElement>('input')
 
 // Unsubmitted text belongs to the current drawing and command.
 watch(
-    [
-        () => props.session.history.document.id,
-        () => props.session.active?.command,
-    ],
+    [() => props.session.history.document.id, () => props.session.active?.run],
     () => {
         text.value = ''
     },

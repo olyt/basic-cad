@@ -60,10 +60,15 @@ function polylineChanges(
 /** The points ending exactly on the first one, which replaces a last point already there within tolerance. */
 function closedPath({ points, tolerance }: PolylineDrawing): Vector2[] {
     const [first, last] = [points[0]!, points.at(-1)!]
-    const back = pointsCoincide(first, last, tolerance)
-    const path = back ? points.slice(0, -1) : points
 
-    return [...path, first]
+    if (!pointsCoincide(first, last, tolerance)) {
+        return [...points, first]
+    }
+
+    // The path may already have returned to the start before the last point.
+    const path = points.slice(0, -1)
+
+    return samePoint(path.at(-1)!, first) ? path : [...path, first]
 }
 
 /** Accepts a point, by the same rules as LINE. */
@@ -99,7 +104,11 @@ function close(drawing: PolylineDrawing): CommandOutcome {
 function undo(drawing: PolylineDrawing): CommandOutcome {
     const points = drawing.points.slice(0, -1)
 
-    return { kind: 'next', step: pointStep({ ...drawing, points }) }
+    return {
+        kind: 'next',
+        step: pointStep({ ...drawing, points }),
+        restorePreviousPoint: points.length === 0,
+    }
 }
 
 /** What a point, Enter, Close or Undo does. */

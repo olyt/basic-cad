@@ -98,6 +98,31 @@ describe('coordinate input', () => {
         }
     })
 
+    it.each([1e-14, -1e-14])(
+        'preserves a polar angle of %s degrees',
+        (angle) => {
+            const { x, y } = offsetOf(`@1e10<${angle}`)
+
+            expect(x).toBe(1e10)
+            expect(y).toBeCloseTo((1e10 * angle * Math.PI) / 180, 18)
+        },
+    )
+
+    it('keeps small signed offsets on both sides of the axes across full turns', () => {
+        // One representable step at 360 degrees, also exact at 90 and 180.
+        const step = 2 ** -44
+
+        for (const delta of [step, -step]) {
+            const shift = (1e10 * delta * Math.PI) / 180
+
+            expect(offsetOf(`@1e10<${90 + delta}`).x).toBeCloseTo(-shift, 18)
+            expect(offsetOf(`@1e10<${180 + delta}`).y).toBeCloseTo(-shift, 18)
+            expect(offsetOf(`@1e10<${-90 + delta}`).x).toBeCloseTo(shift, 18)
+            expect(offsetOf(`@1e10<${360 + delta}`).y).toBeCloseTo(shift, 18)
+            expect(offsetOf(`@1e10<${-360 + delta}`).y).toBeCloseTo(shift, 18)
+        }
+    })
+
     it.each([
         ['@2<30', { x: Math.sqrt(3), y: 1 }],
         ['@2<45', { x: Math.SQRT2, y: Math.SQRT2 }],

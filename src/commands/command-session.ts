@@ -22,6 +22,8 @@ export const READ_ONLY_MESSAGE = 'This drawing is read-only.'
 /** The running command and the step it is on. */
 export interface ActiveCommand {
     readonly command: Command
+    /** Shared across steps, fresh even when the same command starts again. */
+    readonly run: { readonly previousPoint?: Vector2 }
     readonly step: CommandStep
 }
 
@@ -129,7 +131,9 @@ function applyOutcome(
     }
 
     if (outcome.kind === 'next') {
-        return { ...session, active: { command, step: outcome.step } }
+        const run = session.active?.run ?? { previousPoint: session.lastPoint }
+
+        return { ...session, active: { command, run, step: outcome.step } }
     }
 
     return finishCommand(session, outcome.changes)
@@ -161,12 +165,12 @@ function acceptInput(
 ): CommandSession {
     const base = outcome.kind === 'next' ? outcome.step.base : undefined
     const point = input.kind === 'point' ? input.point : base
+    const lastPoint =
+        outcome.kind === 'next' && outcome.restorePreviousPoint
+            ? session.active?.run.previousPoint
+            : (point ?? session.lastPoint)
 
-    return {
-        ...session,
-        lastPoint: point ?? session.lastPoint,
-        message: undefined,
-    }
+    return { ...session, lastPoint, message: undefined }
 }
 
 /** Passes a point, an option or Enter to the running command's step. */

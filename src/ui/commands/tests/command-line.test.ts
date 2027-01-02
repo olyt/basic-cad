@@ -1,6 +1,8 @@
 import { createRenderer, h, markRaw, nextTick, shallowRef } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { sendInput, startCommand } from '@/commands/command-session'
 import { lineCommand } from '@/commands/line-command'
+import { rectangleCommand } from '@/commands/rectangle-command'
 import { createEditorSession } from '@/ui/editor/editor-session'
 import CommandLine from '../components/CommandLine.vue'
 
@@ -139,6 +141,26 @@ describe('command line', () => {
 
         expect(session.value.active?.command).toBe(lineCommand)
         expect(byClass('prompt-text').text).toBe('Specify first point:')
+        expect(input.value).toBe('')
+        app.unmount()
+    })
+
+    it('clears unsubmitted text when the same tool starts again', async () => {
+        const { app, session, input, type } = mountCommandLine()
+
+        session.value = startCommand(session.value, rectangleCommand)
+        await nextTick()
+        session.value = sendInput(session.value, {
+            kind: 'point',
+            point: { x: 0, y: 0 },
+        })
+        await nextTick()
+        type('@100,60')
+        await nextTick()
+        expect(input.value).toBe('@100,60')
+
+        session.value = startCommand(session.value, rectangleCommand)
+        await nextTick()
         expect(input.value).toBe('')
         app.unmount()
     })

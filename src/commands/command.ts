@@ -52,6 +52,8 @@ interface OutcomeOf<Kind extends CommandOutcomeKind> {
 /** The command moves on to its next step. */
 export interface NextStep extends OutcomeOf<'next'> {
     readonly step: CommandStep
+    /** Undo has taken back every point accepted by this command. */
+    readonly restorePreviousPoint?: boolean
 }
 
 /** The command ends; its changes, if any, become one undo step. */

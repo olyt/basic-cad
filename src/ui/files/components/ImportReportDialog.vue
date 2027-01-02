@@ -2,15 +2,24 @@
 import { computed, onMounted, useTemplateRef, watch } from 'vue'
 import { type ImportReport } from '../import-report'
 
-const props = defineProps<{ report: ImportReport; unsaved?: boolean }>()
+const props = defineProps<{
+    report: ImportReport
+    unsaved?: boolean
+    saving?: boolean
+}>()
 const emit = defineEmits<{ open: []; cancel: [] }>()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 const cancel = useTemplateRef<HTMLButtonElement>('cancel')
-const discardsChanges = computed(() => props.unsaved && !!props.report.action)
+const discardsChanges = computed(
+    () => !props.saving && props.unsaved && !!props.report.action,
+)
+const focusCancel = computed(
+    () => !props.report.action || props.saving || props.unsaved,
+)
 const actionLabel = computed(() => {
     const { action } = props.report
 
-    return action && props.unsaved
+    return action && discardsChanges.value
         ? `Discard and ${action.toLowerCase()}`
         : action
 })
@@ -34,7 +43,10 @@ watch(discardsChanges, (warn) => {
         @close="emit('cancel')"
     >
         <h2 id="import-report-title" class="title">{{ report.title }}</h2>
-        <p v-if="discardsChanges" id="discard-warning" class="warning">
+        <p v-if="saving && report.action" role="status">
+            Waiting for the current drawing to finish saving.
+        </p>
+        <p v-else-if="discardsChanges" id="discard-warning" class="warning">
             You will lose unsaved changes to the current drawing.
         </p>
         <p class="summary">{{ report.summary }}</p>
@@ -55,7 +67,7 @@ watch(discardsChanges, (warn) => {
                 ref="cancel"
                 type="button"
                 class="action"
-                :autofocus="!report.action || discardsChanges"
+                :autofocus="focusCancel"
                 @click="emit('cancel')"
             >
                 {{ report.action ? 'Cancel' : 'Close' }}
@@ -64,7 +76,8 @@ watch(discardsChanges, (warn) => {
                 v-if="report.action"
                 type="button"
                 class="action primary"
-                :autofocus="!discardsChanges"
+                :disabled="saving"
+                :autofocus="!focusCancel"
                 @click="emit('open')"
             >
                 {{ actionLabel }}
@@ -104,7 +117,8 @@ watch(discardsChanges, (warn) => {
     overflow-wrap: anywhere;
 }
 
-.summary {
+.summary,
+[role='status'] {
     margin: 0;
 }
 
@@ -147,6 +161,10 @@ watch(discardsChanges, (warn) => {
 .primary,
 .primary:hover {
     background: #2c4258;
+}
+
+.action:disabled {
+    opacity: 0.5;
 }
 
 .action:focus-visible {

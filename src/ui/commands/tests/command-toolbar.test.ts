@@ -271,11 +271,13 @@ describe('command toolbar', () => {
         app.unmount()
     })
 
-    it('disables both disk save buttons during a write and keeps editing available', async () => {
+    it('blocks New and further writes while saving and keeps editing available', async () => {
         const { app, button, saveOptions } = mountToolbar()
 
         saveOptions.value = { diskSave: true, saving: true }
         await nextTick()
+        expect(button('New').props.disabled).toBe(true)
+        expect(button('Open').props.disabled).not.toBe(true)
         expect(button('Save').props).toMatchObject({
             title: 'Save (Ctrl/Cmd+S)',
             disabled: true,
@@ -288,6 +290,7 @@ describe('command toolbar', () => {
 
         saveOptions.value = { diskSave: true, saving: false }
         await nextTick()
+        expect(button('New').props.disabled).toBe(false)
         expect(button('Save').props.disabled).toBe(false)
         expect(button('Save As').props.disabled).toBe(false)
         app.unmount()
